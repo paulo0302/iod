@@ -1,7 +1,7 @@
 import { onImageLoad, setVideoPlayback } from '../render/images';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Editor } from '../editor/editor';
-import { FitMode, HINT_MS, Player } from '../editor/player';
+import { FitMode, HINT_MS, Player, keyName } from '../editor/player';
 import { drawPlayer } from '../render/present';
 import { Icon } from './icons';
 
@@ -49,7 +49,9 @@ export function PlayerView({ ed }: { ed: Editor }) {
       redraw.current();
     });
     // Edits to the document (or the start screen going away) while presenting.
+    // The player runs on a copy, rebuilt from the document with the prototype's state kept.
     const offStore = ed.store.subscribe(() => {
+      player.resync();
       if (!player.alive()) ed.stopPresenting();
       else redraw.current();
     });
@@ -93,6 +95,12 @@ export function PlayerView({ ed }: { ed: Editor }) {
       e.stopPropagation();
       const k = e.key.toLowerCase();
       const now = performance.now();
+      // The prototype's own key interactions come first (Esc always leaves).
+      if (k !== 'escape' && !e.repeat && player.key(keyName(e), now)) {
+        e.preventDefault();
+        redraw.current();
+        return;
+      }
       if (k === 'escape') {
         e.preventDefault();
         if (document.fullscreenElement) void document.exitFullscreen();
@@ -106,7 +114,7 @@ export function PlayerView({ ed }: { ed: Editor }) {
       else if (k === 'arrowdown' || k === 'arrowup' || k === 'pagedown' || k === 'pageup' || k === ' ') {
         e.preventDefault();
         const step = k === 'pagedown' || k === 'pageup' || k === ' ' ? player.view.h * 0.8 : 60;
-        player.wheel(k === 'arrowup' || k === 'pageup' ? -step : step);
+        player.wheel(player.view.w / 2, player.view.h / 2, 0, k === 'arrowup' || k === 'pageup' ? -step : step);
       } else if ((e.ctrlKey || e.metaKey) && (k === 'w' || k === 'q')) return;
       else e.preventDefault();
     };
@@ -156,6 +164,11 @@ export function PlayerView({ ed }: { ed: Editor }) {
             <strong>{flow?.name ?? 'Protótipo'}</strong>
           )}
           <span className="muted">{screen?.name}</span>
+          {player.notice && (
+            <span className="player-notice" role="status" title={player.notice}>
+              {player.notice}
+            </span>
+          )}
         </span>
         <span className="player-actions">
           <button className="btn ghost" title="Voltar (←)" disabled={!player.history.length && !player.overlays.length} onClick={() => player.back(performance.now())}>
@@ -197,7 +210,16 @@ export function PlayerView({ ed }: { ed: Editor }) {
             player.pointerMove(p.x, p.y, performance.now());
             e.currentTarget.style.cursor = player.reacts(p.x, p.y) ? 'pointer' : 'default';
           }}
-          onWheel={(e) => player.wheel(e.deltaY)}
+          onPointerLeave={(e) => {
+            const p = local(e);
+            player.pointerMove(p.x, p.y, performance.now());
+          }}
+          onWheel={(e) => {
+            const p = local(e);
+            // Shift turns the wheel sideways.
+            const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY, 0] : [e.deltaX, e.deltaY];
+            player.wheel(p.x, p.y, dx, dy);
+          }}
         />
       </div>
     </div>

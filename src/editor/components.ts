@@ -77,7 +77,7 @@ export function detachInstance(store: DocStore, id: string) {
 }
 
 /** What an instance keeps when it shows another component (sizes and positions come from the new one). */
-const CARRY: (keyof IodNode)[] = ['text', 'visible', 'fills', 'strokes', 'strokeWeight', 'strokeSides', 'dashPattern', 'strokeCap', 'strokeJoin', 'opacity', 'blendMode', 'effects', 'cornerRadius', 'fontFamily', 'fontSize', 'fontWeight', 'textAlign', 'lineHeight', 'italic', 'letterSpacing', 'paragraphSpacing', 'textDecoration', 'textCase', 'listType', 'runs', 'textAlignVertical', 'textTruncate', 'maxLines'];
+const CARRY: (keyof IodNode)[] = ['text', 'visible', 'fills', 'strokes', 'strokeWeight', 'strokeSides', 'dashPattern', 'strokeCap', 'strokeJoin', 'opacity', 'blendMode', 'effects', 'cornerRadius', 'fontFamily', 'fontSize', 'fontWeight', 'textAlign', 'lineHeight', 'italic', 'letterSpacing', 'paragraphSpacing', 'textDecoration', 'textCase', 'listType', 'runs', 'textAlignVertical', 'textTruncate', 'maxLines', 'interactions'];
 
 /** Walk an instance's layers by name path (`Texto#0/Ícone#1`), so two components' layers can be paired. */
 function byPath(store: DocStore, id: string, fn: (n: IodNode, path: string) => void, path = '') {

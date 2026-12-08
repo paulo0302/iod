@@ -283,7 +283,7 @@ function drawPrototype(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
     if (!a || !b) continue;
     ctx.globalAlpha = sel.size && !sel.has(c.from) ? 0.35 : 1;
     ctx.strokeStyle = ctx.fillStyle = PROTO;
-    if (c.it.action === 'OVERLAY') ctx.setLineDash([5, 4]);
+    if (c.act.action !== 'NAVIGATE') ctx.setLineDash([5, 4]);
     connector(ctx, a, b);
     ctx.setLineDash([]);
   }

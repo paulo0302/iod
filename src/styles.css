@@ -2011,6 +2011,73 @@ select:hover {
   white-space: nowrap;
   font-weight: 500;
 }
+.ia-action {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.ia-num {
+  flex: 1;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ia-action .bind-row > span:first-child {
+  width: 62px;
+}
+.ia-action .ia-action {
+  padding: 4px;
+}
+.ia-expr {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.ia-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 6px;
+  border-left: 2px solid var(--line);
+}
+.ia-branch-title {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.ia-error {
+  font-size: 11px;
+  color: var(--danger, #e5484d);
+}
+.ia-bezier {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.ia-bezier input {
+  min-width: 0;
+  width: 100%;
+}
+.ia-card input {
+  min-width: 0;
+}
+.ia-card .bind-row > input {
+  flex: 1;
+  width: 100%;
+}
+.ia-key {
+  cursor: pointer;
+}
+.ia-card > .ia-add,
+.ia-branch > .ia-add {
+  align-self: flex-start;
+  max-width: none;
+}
 .link-btn {
   max-width: 80px;
   overflow: hidden;
@@ -2067,6 +2134,13 @@ select:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.player-notice {
+  color: var(--danger, #e5484d);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 360px;
 }
 .player-actions {
   display: flex;

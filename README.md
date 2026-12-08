@@ -366,3 +366,36 @@ A barra inferior agrupa as ferramentas. O botão mostra a última ferramenta usa
   - empilhamento "primeiro por cima", útil com espaçamento negativo.
 - **Restrições dentro do auto layout:** camadas com posição absoluta acompanham o frame pelas restrições delas quando ele muda de tamanho.
 - O CSS do Dev Mode traz `display: grid` com as colunas, linhas e posições, `flex-wrap`, `align-content`, `align-items: baseline` e `min-`/`max-width`/`height`.
+
+## Etapa 10 — prototipagem avançada
+
+- **Várias ações por interação:** cada interação tem um gatilho e uma lista de até 20 ações, executadas em ordem.
+  - Use "+ Ação" para acrescentar e ↑ ↓ para reordenar.
+  - Arquivos antigos, com uma ação por interação, abrem sem perda.
+- **Novos gatilhos:**
+  - Tecla (pressione a tecla, com Ctrl/Alt/Shift, no campo do painel);
+  - Ao arrastar (o ponteiro anda mais de 6 px apertado);
+  - Quando o mouse entra e Quando o mouse sai;
+  - Ao apertar o botão e Ao soltar o botão.
+  - Os gatilhos "Enquanto o mouse está em cima" e "Enquanto pressiona" desfazem trocas de variante e fecham sobreposições quando terminam.
+- **Novas ações:**
+  - **Trocar sobreposição:** substitui a sobreposição aberta.
+  - **Mudar para:** troca a variante de uma instância (componentes interativos). Com "Animação inteligente", as camadas de mesmo nome deslizam entre as duas variantes.
+  - **Definir variável:** o valor é uma expressão.
+  - **Definir modo de variável:** troca o modo de uma coleção para a página inteira (por exemplo, tema claro ou escuro).
+  - **Condição:** "Se … Então … Senão", com até 3 níveis de ações aninhadas.
+- **Expressões:**
+  - Aceitam números, "texto", verdadeiro/falso e variáveis entre chaves (`{Contador}` ou `{Coleção/Nome}`).
+  - Operadores: `+ - * / %`, `== != < > <= >=`, `&& || !` e parênteses. Um `+` com texto junta os textos.
+  - O painel aponta o erro enquanto você digita. Na apresentação, um erro aparece na barra superior, e a ação é ignorada.
+- **Variáveis na apresentação:**
+  - O que o protótipo muda (variáveis, modos, variantes) vale só durante a apresentação. O arquivo não muda.
+  - "Reiniciar" volta ao estado inicial.
+  - Editar o arquivo durante a apresentação mantém o estado do protótipo.
+- **Curvas de animação:** além das anteriores, há curvas que recuam ou passam do ponto ("Recuar e acelerar", "Passar e voltar" e "Recuar, passar e voltar"), quatro molas (suave, rápida, saltitante e lenta), cuja duração vem da física, e a "Curva personalizada", uma Bézier com x1, y1, x2 e y2.
+- **Rolagem:**
+  - Um frame dentro de uma tela pode rolar o conteúdo (vertical, horizontal ou nas duas direções) com a roda do mouse. Shift rola de lado.
+  - A roda rola o frame mais interno sob o ponteiro que ainda pode rolar naquela direção; depois, a tela.
+  - Na seção "Rolagem" do painel Protótipo, camadas de uma tela (ou de um frame que rola) podem ficar **fixas** ou **grudar no topo**.
+  - "Rolar até" rola o frame que contém a camada, ou a tela.
+- **Correção:** trocar a variante de uma instância (também no modo Design) preserva as interações definidas nela.

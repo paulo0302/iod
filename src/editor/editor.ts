@@ -20,18 +20,19 @@ import {
   worldMatrix,
 } from '../doc/geom';
 import { DocStore } from '../doc/store';
-import { SLOT_KEY, SLOT_TYPE, StyleSlot, fontOf, slotApplies, styleById, styleValues, stylesOf, syncStyles } from './styles';
+import { SLOT_KEY, SLOT_TYPE, StyleSlot, fontOf, slotApplies, styleById, styleValues, stylesOf } from './styles';
 import { cleanPart, formatVariantName, parseVariantName, pickVariant, setOf, boundLayers, valuesOf, variantProps, variantsOf } from './variants';
-import { BooleanOp, BrushType, CommentThread, ComponentProp, MAX_AUTHOR, MAX_COMMENT, MAX_MESSAGES, MAX_THREADS, MAX_ANNOTATION, MAX_MEASURES, DEFAULT_TEXT_FONT, RUN_KEYS, RunStyle, Interaction, IodNode, Flow, makeInteraction, Style, StyleType, VarCollection, VarType, VarValue, Variable, defaultEffect, NodeType, Paint, ShapeTool, TYPE_LABEL, VPoint, paintOrder, MAX_GRID_TRACKS, flexTrack, isBoard, isGradient, isGroupLike, makeNode, newId, solid } from '../doc/types';
-import { computeBoolean, outlineContours, updateBooleans } from '../render/boolean';
-import { destValid, isScreen, screenOf, screensOf, toScreen } from './prototype';
-import { BINDABLE, bindable, collectionsOf, findVar, syncVariables } from './variables';
-import { applyConstraints, cellBox, gridPlan, inFlow, isAutoLayout, paddingOf, relayout } from './layout';
-import { canHostInstance, canPlace, detachInstance, instanceNodes, isInstance, isMirror, isSealed, isTopInstance, rebaseCopy, resetOverrides, swapInstance, syncComponents } from './components';
+import { BooleanOp, BrushType, CommentThread, ComponentProp, MAX_AUTHOR, MAX_COMMENT, MAX_MESSAGES, MAX_THREADS, MAX_ANNOTATION, MAX_MEASURES, DEFAULT_TEXT_FONT, RUN_KEYS, RunStyle, Interaction, IodNode, Flow, makeInteraction, MAX_ACTIONS, ProtoAction, TriggerType, Style, StyleType, VarCollection, VarType, VarValue, Variable, defaultEffect, NodeType, Paint, ShapeTool, TYPE_LABEL, VPoint, paintOrder, MAX_GRID_TRACKS, flexTrack, isBoard, isGradient, isGroupLike, makeNode, newId, solid } from '../doc/types';
+import { computeBoolean, outlineContours } from '../render/boolean';
+import { allActions, destValid, isScreen, screenOf, screensOf, toScreen } from './prototype';
+import { BINDABLE, bindable, collectionsOf, findVar } from './variables';
+import { applyConstraints, cellBox, gridPlan, inFlow, isAutoLayout, paddingOf } from './layout';
+import { canHostInstance, canPlace, detachInstance, instanceNodes, isInstance, isMirror, isSealed, isTopInstance, rebaseCopy, resetOverrides, swapInstance } from './components';
 import { anchor, localPoints, nearestOnPath, normalize, pathBounds, splitSegment, toggleSmooth } from '../doc/vector';
 import { hitShape, textSize } from '../render/shapes';
 import { imagePlacement, paintPicture } from '../render/renderer';
 import { pressureProfile } from '../render/brush';
+import { installNormalize } from './normalize';
 import { caretAt, indexAt, layoutText, rangeRects, wordAt } from '../render/text';
 import { baseStyle, cleanRuns, dropRunKeys, paragraphs, paragraphSpan, shiftRuns, styleAt, styleRange } from '../doc/text';
 
@@ -221,15 +222,7 @@ export class Editor {
   constructor(store: DocStore) {
     this.store = store;
     this.pageId = this.pages()[0];
-    store.normalize = (touched) => {
-      syncStyles(store, touched);
-      syncComponents(store, store.touchedIds());
-      syncVariables(store, store.touchedIds());
-      // The syncs may have changed instances and bound layers too.
-      const all = store.touchedIds();
-      updateBooleans(store, all);
-      relayout(store, all, this.layoutHold);
-    };
+    installNormalize(store, this.layoutHold);
     store.subscribe(() => {
       this.prune();
       this.emit();
@@ -1844,20 +1837,26 @@ export class Editor {
     this.store.transact(() => this.store.update(id, { interactions: fn(structuredClone(this.node(id).interactions)) }), mergeKey);
   }
 
-  /** A new interaction on a layer. Returns its id. */
-  addInteraction(id: string, props: Partial<Interaction> = {}): string {
-    const it = makeInteraction(props);
+  /** A new interaction on a layer, with one action. Returns its id. */
+  addInteraction(id: string, props: Partial<ProtoAction> = {}, trigger: TriggerType = 'CLICK'): string {
+    const it = makeInteraction(props, trigger);
     this.store.transact(() => {
       this.setInteractions(id, (l) => [...l, it]);
-      if (toScreen(it.action) && it.dest) this.ensureFlow(id);
+      if (toScreen(it.actions[0].action) && it.actions[0].dest) this.ensureFlow(id);
     });
     return it.id;
   }
 
-  updateInteraction(id: string, iid: string, patch: Partial<Omit<Interaction, 'id'>>, mergeKey?: string) {
+  /** Change an interaction's trigger, delay or key. */
+  updateInteraction(id: string, iid: string, patch: Partial<Omit<Interaction, 'id' | 'actions'>>, mergeKey?: string) {
+    this.setInteractions(id, (l) => l.map((x) => (x.id === iid ? { ...x, ...patch } : x)), mergeKey);
+  }
+
+  /** Replace an interaction's actions (conditions' branches included). */
+  setActions(id: string, iid: string, actions: ProtoAction[], mergeKey?: string) {
     this.store.transact(() => {
-      this.setInteractions(id, (l) => l.map((x) => (x.id === iid ? { ...x, ...patch } : x)), mergeKey);
-      if (patch.dest) this.ensureFlow(id);
+      this.setInteractions(id, (l) => l.map((x) => (x.id === iid ? { ...x, actions: actions.slice(0, MAX_ACTIONS) } : x)), mergeKey);
+      if (allActions(actions).some((x) => toScreen(x.action) && x.dest)) this.ensureFlow(id);
     }, mergeKey);
   }
 
@@ -1868,8 +1867,9 @@ export class Editor {
   /** Connect a layer to a screen: reuse its click navigation (or overlay) if it has one, else add one. */
   connect(fromId: string, screenId: string) {
     const n = this.node(fromId);
-    const it = n.interactions.find((x) => x.trigger === 'CLICK' && toScreen(x.action)) ?? n.interactions.find((x) => toScreen(x.action) && !destValid(this.store, fromId, x));
-    if (it) this.updateInteraction(fromId, it.id, { dest: screenId });
+    const first = (x: Interaction) => x.actions[0];
+    const it = n.interactions.find((x) => x.trigger === 'CLICK' && first(x) && toScreen(first(x).action)) ?? n.interactions.find((x) => first(x) && toScreen(first(x).action) && !destValid(this.store, fromId, first(x)));
+    if (it) this.setActions(fromId, it.id, [{ ...it.actions[0], dest: screenId }, ...it.actions.slice(1)]);
     else this.addInteraction(fromId, { dest: screenId });
   }
 

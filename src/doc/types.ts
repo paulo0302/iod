@@ -318,6 +318,10 @@ export interface IodNode {
   strokeSides: number[];
   cornerRadius: number;
   clipsContent: boolean;
+  /** FRAME, while presenting: its content scrolls inside it in these directions. */
+  overflow: Overflow;
+  /** Child of a screen, while presenting: scrolls with it, stays put, or sticks to the top once reached. */
+  scrollBehavior: ScrollBehavior;
   effects: Effect[];
   blendMode: BlendMode;
   /** Masks the layers above it in the same parent (and is not drawn itself). */
@@ -460,20 +464,32 @@ export interface Measure {
 export const MAX_ANNOTATION = 2000;
 export const MAX_MEASURES = 500;
 
-export type TriggerType = 'CLICK' | 'HOVER' | 'PRESS' | 'DELAY';
-export type ActionType = 'NAVIGATE' | 'BACK' | 'OVERLAY' | 'CLOSE' | 'SCROLL' | 'URL';
+export type TriggerType = 'CLICK' | 'DRAG' | 'HOVER' | 'PRESS' | 'KEY' | 'MOUSE_ENTER' | 'MOUSE_LEAVE' | 'MOUSE_DOWN' | 'MOUSE_UP' | 'DELAY';
+export type ActionType = 'NAVIGATE' | 'BACK' | 'OVERLAY' | 'SWAP_OVERLAY' | 'CLOSE' | 'SCROLL' | 'URL' | 'CHANGE_TO' | 'SET_VARIABLE' | 'SET_MODE' | 'CONDITIONAL';
 export type TransitionType = 'INSTANT' | 'DISSOLVE' | 'MOVE_IN' | 'MOVE_OUT' | 'PUSH' | 'SLIDE_IN' | 'SLIDE_OUT' | 'SMART';
 export type Direction = 'LEFT' | 'RIGHT' | 'UP' | 'DOWN';
-export type Easing = 'LINEAR' | 'EASE_IN' | 'EASE_OUT' | 'EASE_IN_OUT';
+export type Easing =
+  | 'LINEAR'
+  | 'EASE_IN'
+  | 'EASE_OUT'
+  | 'EASE_IN_OUT'
+  | 'EASE_IN_BACK'
+  | 'EASE_OUT_BACK'
+  | 'EASE_IN_OUT_BACK'
+  | 'GENTLE'
+  | 'QUICK'
+  | 'BOUNCY'
+  | 'SLOW'
+  | 'CUSTOM';
 export type OverlayPosition = 'CENTER' | 'TOP' | 'BOTTOM';
-/** One prototype interaction: a trigger on a layer and the action it runs. */
-export interface Interaction {
-  id: string;
-  trigger: TriggerType;
-  /** DELAY: milliseconds before the action runs. */
-  delay: number;
+export type Overflow = 'NONE' | 'VERTICAL' | 'HORIZONTAL' | 'BOTH';
+export type ScrollBehavior = 'SCROLLS' | 'FIXED' | 'STICKY';
+export const OVERFLOWS: Overflow[] = ['NONE', 'VERTICAL', 'HORIZONTAL', 'BOTH'];
+export const SCROLL_BEHAVIORS: ScrollBehavior[] = ['SCROLLS', 'FIXED', 'STICKY'];
+/** One step an interaction runs. */
+export interface ProtoAction {
   action: ActionType;
-  /** NAVIGATE / OVERLAY: a frame on the page; SCROLL: a layer in the same screen. */
+  /** NAVIGATE / OVERLAY / SWAP_OVERLAY: a frame on the page; SCROLL: a layer in the same screen; CHANGE_TO: a variant. */
   dest: string;
   url: string;
   transition: TransitionType;
@@ -481,11 +497,33 @@ export interface Interaction {
   /** Milliseconds. */
   duration: number;
   easing: Easing;
+  /** CUSTOM easing: cubic Bézier control points x1, y1, x2, y2. */
+  bezier: [number, number, number, number];
   overlayPosition: OverlayPosition;
   /** OVERLAY: a click outside closes it. */
   overlayCloseOutside: boolean;
   /** OVERLAY: dim what is behind it. */
   overlayDim: boolean;
+  /** SET_VARIABLE: the variable and the expression for its new value. */
+  variable: string;
+  expr: string;
+  /** SET_MODE: a collection and the mode it switches to. */
+  collection: string;
+  mode: string;
+  /** CONDITIONAL: the condition and the actions for when it holds and when it doesn't. */
+  cond: string;
+  then: ProtoAction[];
+  otherwise: ProtoAction[];
+}
+/** One prototype interaction: a trigger on a layer and the actions it runs, in order. */
+export interface Interaction {
+  id: string;
+  trigger: TriggerType;
+  /** DELAY: milliseconds before the actions run. */
+  delay: number;
+  /** KEY: the key, with modifiers (e.g. "ArrowRight", "Ctrl+K", " " for space). */
+  key: string;
+  actions: ProtoAction[];
 }
 export interface Flow {
   id: string;
@@ -493,18 +531,19 @@ export interface Flow {
   /** The frame the flow starts at. */
   start: string;
 }
-export const TRIGGERS: TriggerType[] = ['CLICK', 'HOVER', 'PRESS', 'DELAY'];
-export const ACTIONS: ActionType[] = ['NAVIGATE', 'BACK', 'OVERLAY', 'CLOSE', 'SCROLL', 'URL'];
+export const TRIGGERS: TriggerType[] = ['CLICK', 'DRAG', 'HOVER', 'PRESS', 'KEY', 'MOUSE_ENTER', 'MOUSE_LEAVE', 'MOUSE_DOWN', 'MOUSE_UP', 'DELAY'];
+export const ACTIONS: ActionType[] = ['NAVIGATE', 'BACK', 'SCROLL', 'URL', 'OVERLAY', 'SWAP_OVERLAY', 'CLOSE', 'CHANGE_TO', 'SET_VARIABLE', 'SET_MODE', 'CONDITIONAL'];
 export const TRANSITIONS: TransitionType[] = ['INSTANT', 'DISSOLVE', 'SMART', 'MOVE_IN', 'MOVE_OUT', 'PUSH', 'SLIDE_IN', 'SLIDE_OUT'];
+export const EASINGS: Easing[] = ['LINEAR', 'EASE_IN', 'EASE_OUT', 'EASE_IN_OUT', 'EASE_IN_BACK', 'EASE_OUT_BACK', 'EASE_IN_OUT_BACK', 'GENTLE', 'QUICK', 'BOUNCY', 'SLOW', 'CUSTOM'];
 const DIRECTIONS: Direction[] = ['LEFT', 'RIGHT', 'UP', 'DOWN'];
-const EASINGS: Easing[] = ['LINEAR', 'EASE_IN', 'EASE_OUT', 'EASE_IN_OUT'];
 const OVERLAY_POSITIONS: OverlayPosition[] = ['CENTER', 'TOP', 'BOTTOM'];
+/** Actions per interaction, and how many levels of actions conditions may nest (the top list counts). */
+export const MAX_ACTIONS = 20;
+export const MAX_NESTING = 3;
+export const MAX_EXPR = 500;
 
-export function makeInteraction(props: Partial<Interaction> = {}): Interaction {
+export function makeAction(props: Partial<ProtoAction> = {}): ProtoAction {
   return {
-    id: newId(),
-    trigger: 'CLICK',
-    delay: 800,
     action: 'NAVIGATE',
     dest: '',
     url: '',
@@ -512,23 +551,36 @@ export function makeInteraction(props: Partial<Interaction> = {}): Interaction {
     direction: 'LEFT',
     duration: 300,
     easing: 'EASE_OUT',
+    bezier: [0.25, 0.1, 0.25, 1],
     overlayPosition: 'CENTER',
     overlayCloseOutside: true,
     overlayDim: true,
+    variable: '',
+    expr: '',
+    collection: '',
+    mode: '',
+    cond: '',
+    then: [],
+    otherwise: [],
     ...props,
   };
 }
 
-function parseInteraction(x: unknown): Interaction | null {
-  const o = x as Interaction;
-  if (!o || typeof o !== 'object' || typeof o.id !== 'string') return null;
+/** A new interaction (clicking) with one action built from `props`. */
+export function makeInteraction(props: Partial<ProtoAction> = {}, trigger: TriggerType = 'CLICK'): Interaction {
+  return { id: newId(), trigger, delay: 800, key: '', actions: [makeAction(props)] };
+}
+
+function parseAction(x: unknown, depth: number): ProtoAction | null {
+  const o = x as ProtoAction;
+  if (!o || typeof o !== 'object') return null;
   const pick = <T,>(v: unknown, list: T[], d: T) => (list.includes(v as T) ? (v as T) : d);
   const ms = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(60000, Math.max(0, v))) : d);
   const url = typeof o.url === 'string' && /^(https?:|mailto:)/i.test(o.url.trim()) ? o.url.trim().slice(0, 2000) : '';
+  const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_EXPR) : '');
+  const list = (v: unknown) => (depth < MAX_NESTING - 1 && Array.isArray(v) ? v.slice(0, MAX_ACTIONS).map((a) => parseAction(a, depth + 1)).filter((a): a is ProtoAction => !!a) : []);
+  const bz = Array.isArray(o.bezier) && o.bezier.length === 4 && o.bezier.every((v) => typeof v === 'number' && Number.isFinite(v)) ? o.bezier : null;
   return {
-    id: o.id.slice(0, 64),
-    trigger: pick(o.trigger, TRIGGERS, 'CLICK'),
-    delay: ms(o.delay, 800),
     action: pick(o.action, ACTIONS, 'NAVIGATE'),
     dest: ref(o.dest),
     url,
@@ -536,9 +588,32 @@ function parseInteraction(x: unknown): Interaction | null {
     direction: pick(o.direction, DIRECTIONS, 'LEFT'),
     duration: ms(o.duration, 300),
     easing: pick(o.easing, EASINGS, 'EASE_OUT'),
+    // x values stay in 0..1 so the curve is a function of time.
+    bezier: bz ? [Math.min(1, Math.max(0, bz[0])), Math.min(5, Math.max(-5, bz[1])), Math.min(1, Math.max(0, bz[2])), Math.min(5, Math.max(-5, bz[3]))] : [0.25, 0.1, 0.25, 1],
     overlayPosition: pick(o.overlayPosition, OVERLAY_POSITIONS, 'CENTER'),
     overlayCloseOutside: o.overlayCloseOutside !== false,
     overlayDim: o.overlayDim !== false,
+    variable: ref(o.variable),
+    expr: text(o.expr),
+    collection: ref(o.collection),
+    mode: ref(o.mode),
+    cond: text(o.cond),
+    then: list(o.then),
+    otherwise: list(o.otherwise),
+  };
+}
+
+function parseInteraction(x: unknown): Interaction | null {
+  const o = x as Interaction & Partial<ProtoAction>;
+  if (!o || typeof o !== 'object' || typeof o.id !== 'string') return null;
+  // Files from before several actions per interaction keep the action on the interaction itself.
+  const actions = Array.isArray(o.actions) ? o.actions.slice(0, MAX_ACTIONS).map((a) => parseAction(a, 0)).filter((a): a is ProtoAction => !!a) : [parseAction(o, 0)!];
+  return {
+    id: o.id.slice(0, 64),
+    trigger: TRIGGERS.includes(o.trigger) ? o.trigger : 'CLICK',
+    delay: typeof o.delay === 'number' && Number.isFinite(o.delay) ? Math.round(Math.min(60000, Math.max(0, o.delay))) : 800,
+    key: typeof o.key === 'string' ? o.key.slice(0, 40) : '',
+    actions,
   };
 }
 
@@ -785,6 +860,8 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     strokeSides: [],
     cornerRadius: 0,
     clipsContent: false,
+    overflow: 'NONE',
+    scrollBehavior: 'SCROLLS',
     effects: [],
     blendMode: 'PASS_THROUGH',
     isMask: false,
@@ -1101,6 +1178,8 @@ export function parseDocument(raw: unknown): IodDocument {
       layoutGrids: n.type === 'FRAME' && Array.isArray(n.layoutGrids) ? n.layoutGrids.map(parseGrid).filter((g): g is LayoutGrid => !!g).slice(0, MAX_GRIDS) : [],
       cornerRadius: Math.max(0, num(n.cornerRadius, 0)),
       clipsContent: !!n.clipsContent,
+      overflow: n.type === 'FRAME' ? oneOf(n.overflow, OVERFLOWS, 'NONE') : 'NONE',
+      scrollBehavior: oneOf(n.scrollBehavior, SCROLL_BEHAVIORS, 'SCROLLS'),
       layoutMode: n.type === 'FRAME' && ['HORIZONTAL', 'VERTICAL', 'GRID'].includes(n.layoutMode) ? n.layoutMode : 'NONE',
       layoutWrap: !!n.layoutWrap,
       counterSpacing: Math.min(1e4, Math.max(-1e4, num(n.counterSpacing, 10))),

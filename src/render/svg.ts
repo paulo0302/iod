@@ -6,6 +6,7 @@ import { loadImage } from './images';
 import { radialRadius, stopsOf } from './paint';
 import { hasSides, imagePlacement, sidesRegion } from './renderer';
 import { layoutText, pathData } from './shapes';
+import { sliceExport } from '../fileio';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const num = (v: number) => +v.toFixed(3);
@@ -93,7 +94,8 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
     n.fills.forEach((f) => f.type === 'IMAGE' && f.imageRef && refs.add(f.imageRef));
     n.children.forEach(collect);
   };
-  ids.forEach(collect);
+  const sliced = sliceExport(store, ids);
+  (sliced ? store.get(sliced.page)!.children : ids).forEach(collect);
   for (const r of refs) {
     const url = store.doc.images[r];
     if (!url) continue;
@@ -202,7 +204,7 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
     if (n.type === 'TEXT') return open + text(n) + '</g>';
     const d = pathData(n);
     let inner = n.type === 'LINE' ? '' : fillsOf(n, d);
-    if (n.type === 'FRAME' && n.children.length) {
+    if ((n.type === 'FRAME' || n.type === 'SECTION') && n.children.length) {
       const kids = children(n.children);
       if (n.clipsContent) {
         const c = id('clip');
@@ -213,8 +215,11 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
     return open + inner + strokeOf(n, d) + '</g>';
   };
 
-  // A mask exported on its own shows its shape.
-  const body = ids.map((i) => node(i, mul([1, 0, 0, 1, -b.x, -b.y], parentMatrix(store, i)), true)).join('');
+  // A mask exported on its own shows its shape; a slice shows the page area under it.
+  const slice = sliced;
+  const body = slice
+    ? `<g transform="translate(${num(-b.x)} ${num(-b.y)})">${children(store.get(slice.page)!.children)}</g>`
+    : ids.map((i) => node(i, mul([1, 0, 0, 1, -b.x, -b.y], parentMatrix(store, i)), true)).join('');
   const w = num(b.w),
     h = num(b.h);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="none">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body}</svg>`;

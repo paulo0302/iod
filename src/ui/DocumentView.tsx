@@ -7,6 +7,8 @@ import { readImageFile } from '../render/images';
 import { renderToSvg } from '../render/svg';
 import { DocSession } from '../session';
 import { VersionMeta } from '../workspace';
+import { ActionsPalette } from './Actions';
+import { AnnotationLayer } from './Annotations';
 import { CanvasView } from './CanvasView';
 import { CommentLayer } from './Comments';
 import { EditorContext, useEditor } from './hooks';
@@ -154,6 +156,8 @@ export function DocumentView(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [session, onShellCmd, say],
   );
+  const paletteCmd = useCallback((c: FileCmd) => void run(c), [run]);
+  const paletteRun = useCallback((p: Parameters<typeof plugins.run>[0]) => pluginsRef.current.run(p), []);
   useEffect(() => {
     register((c) => void run(c));
     return () => register(null);
@@ -242,6 +246,7 @@ export function DocumentView(props: {
           <LeftPanel />
           <main className="stage">
             <CanvasView key={preview?.meta.id ?? 'live'} onDropFiles={(files, at) => !preview && void insertFiles(files, at)} />
+            <AnnotationLayer />
             <CommentLayer />
             {plugins.element}
             {preview ? (
@@ -293,6 +298,9 @@ export function DocumentView(props: {
           }}
         />
       )}
+      <EditorContext.Provider value={view}>
+        <ActionsPalette onCmd={paletteCmd} onRunPlugin={paletteRun} />
+      </EditorContext.Provider>
       <PlayerHost />
     </EditorContext.Provider>
   );

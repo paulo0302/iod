@@ -21,136 +21,246 @@ export const BOOLEANS: { op: BooleanOp; label: string; key: string; icon: () => 
   { op: 'EXCLUDE', label: 'Excluir sobreposição', key: '', icon: Icon.exclude },
 ];
 
+type Item = { tool: Tool; label: string; key: string; icon: () => ReactElement };
+type Extra = { label: string; key?: string; icon: () => ReactElement; run: () => void; disabled?: boolean; before?: boolean };
+
+/** Closes a menu when the pointer goes down outside it. */
+function useMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', esc, true);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', esc, true);
+    };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
+/**
+ * A group of tools behind one button: the last one used (or the active one) shows,
+ * the caret lists them all with their shortcuts.
+ */
+function ToolGroup({ name, items, extras = [], fallback }: { name: string; items: Item[]; extras?: Extra[]; fallback?: Tool }) {
+  const ed = useEditor();
+  const { open, setOpen, ref } = useMenu();
+  const [last, setLast] = useState<Tool>(fallback ?? items[0].tool);
+  const active = items.find((i) => i.tool === ed.tool);
+  const cur = active ?? items.find((i) => i.tool === last) ?? items[0];
+  const pick = (t: Tool) => {
+    setLast(t);
+    setOpen(false);
+    ed.setTool(t);
+  };
+  const extra = (x: Extra, i: number) => (
+    <button
+      key={'x' + i}
+      role="menuitem"
+      disabled={x.disabled}
+      onClick={() => {
+        setOpen(false);
+        x.run();
+      }}
+    >
+      <x.icon />
+      <span>{x.label}</span>
+      <kbd>{x.key ?? ''}</kbd>
+    </button>
+  );
+  const before = extras.filter((x) => x.before);
+  const after = extras.filter((x) => !x.before);
+  return (
+    <div className="tool-group" ref={ref}>
+      <button className={'tool' + (active ? ' on' : '')} title={cur.key ? `${cur.label} (${cur.key})` : cur.label} aria-label={cur.label} aria-pressed={!!active} onClick={() => pick(cur.tool)}>
+        <cur.icon />
+      </button>
+      <button className={'tool caret' + (open ? ' open' : '')} title={name} aria-label={name} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon.caret />
+      </button>
+      {open && (
+        <div className="pop up" role="menu" aria-label={name}>
+          {before.map(extra)}
+          {before.length > 0 && <hr />}
+          {items.map((i) => (
+            <button key={i.tool} role="menuitem" className={cur.tool === i.tool ? 'checked' : ''} onClick={() => pick(i.tool)}>
+              <i.icon />
+              <span>{i.label}</span>
+              <kbd>{i.key}</kbd>
+            </button>
+          ))}
+          {after.length > 0 && <hr />}
+          {after.map(extra)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Boolean operations on the selection, shown while they apply. */
 function BooleanTools() {
   const ed = useEditor();
-  const [open, setOpen] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => !menu.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener('pointerdown', close);
-    return () => window.removeEventListener('pointerdown', close);
-  }, [open]);
+  const { open, setOpen, ref } = useMenu();
   const ids = ed.topSelection();
   const bool = ids.length === 1 && ed.node(ids[0]).type === 'BOOLEAN' ? ed.node(ids[0]) : null;
   if (ids.length < 2 && !bool) return null;
   const cur = BOOLEANS.find((b) => b.op === (bool?.booleanOp ?? 'UNION'))!;
   return (
-    <>
-      <span className="tsep" />
-      <div className="tool-group" ref={menu}>
-        <button className="tool" title={cur.label} aria-label={cur.label} onClick={() => ed.booleanSelection(cur.op)}>
-          <cur.icon />
-        </button>
-        <button className="tool caret" aria-label="Operações booleanas" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Icon.caret />
-        </button>
-        {open && (
-          <div className="pop up" role="menu">
-            {BOOLEANS.map((b) => (
-              <button
-                key={b.op}
-                role="menuitem"
-                className={bool?.booleanOp === b.op ? 'checked' : ''}
-                onClick={() => {
-                  setOpen(false);
-                  ed.booleanSelection(b.op);
-                }}
-              >
-                <b.icon />
-                <span>{b.label}</span>
-                <kbd />
-              </button>
-            ))}
+    <div className="tool-group" ref={ref}>
+      <button className="tool" title={cur.label} aria-label={cur.label} onClick={() => ed.booleanSelection(cur.op)}>
+        <cur.icon />
+      </button>
+      <button className="tool caret" title="Operações booleanas" aria-label="Operações booleanas" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon.caret />
+      </button>
+      {open && (
+        <div className="pop up" role="menu">
+          {BOOLEANS.map((b) => (
             <button
+              key={b.op}
               role="menuitem"
+              className={bool?.booleanOp === b.op ? 'checked' : ''}
               onClick={() => {
                 setOpen(false);
-                ed.flattenSelection();
+                ed.booleanSelection(b.op);
               }}
             >
-              <Icon.flatten />
-              <span>Achatar</span>
-              <kbd>Ctrl+E</kbd>
+              <b.icon />
+              <span>{b.label}</span>
+              <kbd />
             </button>
-          </div>
-        )}
-      </div>
-    </>
+          ))}
+          <hr />
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              ed.flattenSelection();
+            }}
+          >
+            <Icon.flatten />
+            <span>Achatar</span>
+            <kbd>Ctrl+E</kbd>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
+/** Design, Prototype and Dev Mode. */
+function ModeSwitch() {
+  const ed = useEditor();
+  const mode = ed.devMode ? 'dev' : ed.protoMode ? 'proto' : 'design';
+  const set = (m: 'design' | 'proto' | 'dev') => {
+    if (m === 'dev') return ed.setDevMode(true);
+    ed.setDevMode(false);
+    ed.setProtoMode(m === 'proto');
+  };
+  const modes = [
+    { m: 'design' as const, label: 'Design', key: '', icon: Icon.design },
+    { m: 'proto' as const, label: 'Protótipo', key: 'Shift+E', icon: Icon.proto },
+    { m: 'dev' as const, label: 'Dev Mode', key: 'Shift+D', icon: Icon.code },
+  ];
+  return (
+    <div className="mode-switch" role="radiogroup" aria-label="Modo">
+      {modes.map((x) => (
+        <button
+          key={x.m}
+          role="radio"
+          aria-checked={mode === x.m}
+          className={mode === x.m ? 'on ' + x.m : ''}
+          title={x.key ? `${x.label} (${x.key})` : x.label}
+          aria-label={x.label}
+          onClick={() => set(x.m)}
+        >
+          <x.icon />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const MOVE_TOOLS: Item[] = [
+  { tool: 'MOVE', label: 'Mover', key: 'V', icon: Icon.move },
+  { tool: 'HAND', label: 'Mão', key: 'H', icon: Icon.hand },
+  { tool: 'SCALE', label: 'Escala', key: 'K', icon: Icon.scale },
+];
+const REVIEW_TOOLS: Item[] = [
+  { tool: 'COMMENT', label: 'Comentário', key: 'C', icon: Icon.comment },
+  { tool: 'ANNOTATE', label: 'Anotação', key: 'Y', icon: Icon.annotate },
+  { tool: 'MEASURE', label: 'Medição', key: 'Shift+M', icon: Icon.measure },
+];
+
 export function Toolbar({ onImage }: { onImage: () => void }) {
   const ed = useEditor();
-  const [open, setOpen] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => !menu.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener('pointerdown', close);
-    return () => window.removeEventListener('pointerdown', close);
-  }, [open]);
-
-  const btn = (tool: Tool, label: string, icon: ReactElement) => (
-    <button className={'tool' + (ed.tool === tool ? ' on' : '')} title={label} aria-label={label} aria-pressed={ed.tool === tool} onClick={() => ed.setTool(tool)}>
+  const btn = (tool: Tool, label: string, key: string, icon: ReactElement) => (
+    <button className={'tool' + (ed.tool === tool ? ' on' : '')} title={`${label} (${key})`} aria-label={label} aria-pressed={ed.tool === tool} onClick={() => ed.setTool(tool)}>
       {icon}
     </button>
   );
-  const shape = SHAPES.find((s) => s.tool === ed.lastShape)!;
-  // Dev Mode only inspects: no drawing tools.
-  if (ed.devMode) return null;
-  const shapeActive = SHAPES.some((s) => s.tool === ed.tool);
+  const actions = (
+    <button className={'tool actions-btn' + (ed.actionsOpen ? ' on' : '')} title="Ações (Ctrl+K)" aria-label="Ações" aria-haspopup="dialog" aria-expanded={ed.actionsOpen} onClick={() => ed.setActionsOpen(!ed.actionsOpen)}>
+      <Icon.actions />
+      <span>Ações</span>
+    </button>
+  );
 
+  // Dev Mode only inspects: moving around, notes and measurements.
+  if (ed.devMode)
+    return (
+      <div className="toolbar" role="toolbar" aria-label="Ferramentas">
+        <ToolGroup name="Ferramentas de navegação" items={MOVE_TOOLS.filter((t) => t.tool !== 'SCALE')} />
+        <ToolGroup name="Anotações e medições" items={REVIEW_TOOLS.filter((t) => t.tool !== 'COMMENT')} fallback="ANNOTATE" />
+        <span className="tsep" />
+        {actions}
+        <span className="tsep" />
+        <ModeSwitch />
+      </div>
+    );
+
+  const hasSel = ed.selection.length > 0;
   return (
     <div className="toolbar" role="toolbar" aria-label="Ferramentas">
-      {btn('MOVE', 'Mover (V)', <Icon.move />)}
-      {btn('HAND', 'Mão (H ou Espaço)', <Icon.hand />)}
-      <span className="tsep" />
-      {btn('FRAME', 'Frame (F)', <Icon.frame />)}
-      <div className="tool-group" ref={menu}>
-        <button className={'tool' + (shapeActive ? ' on' : '')} title={`${shape.label} (${shape.key || '—'})`} aria-label={shape.label} onClick={() => ed.setTool(shape.tool)}>
-          <shape.icon />
-        </button>
-        <button className="tool caret" aria-label="Outras formas" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Icon.caret />
-        </button>
-        {open && (
-          <div className="pop up" role="menu">
-            <button
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onImage();
-              }}
-            >
-              <Icon.image />
-              <span>Imagem…</span>
-              <kbd>Ctrl+Shift+K</kbd>
-            </button>
-            {SHAPES.map((s) => (
-              <button
-                key={s.tool}
-                role="menuitem"
-                className={ed.lastShape === s.tool ? 'checked' : ''}
-                onClick={() => {
-                  ed.setTool(s.tool);
-                  setOpen(false);
-                }}
-              >
-                <s.icon />
-                <span>{s.label}</span>
-                <kbd>{s.key}</kbd>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      {btn('PEN', 'Caneta (P)', <Icon.pen />)}
-      {btn('TEXT', 'Texto (T)', <Icon.text />)}
-      {btn('COMMENT', 'Comentário (C)', <Icon.comment />)}
+      <ToolGroup name="Ferramentas de movimento" items={MOVE_TOOLS} />
+      <ToolGroup
+        name="Ferramentas de região"
+        items={[
+          { tool: 'FRAME', label: 'Frame', key: 'F', icon: Icon.frame },
+          { tool: 'SECTION', label: 'Seção', key: 'Shift+S', icon: Icon.section },
+          { tool: 'SLICE', label: 'Fatia', key: 'S', icon: Icon.slice },
+        ]}
+        extras={[{ label: 'Envolver em seção', icon: Icon.section, run: () => ed.wrapInSection(), disabled: !hasSel || ed.hasSection(ed.selection) }]}
+      />
+      <ToolGroup
+        name="Ferramentas de forma"
+        items={SHAPES}
+        fallback={ed.lastShape}
+        extras={[{ label: 'Imagem…', key: 'Ctrl+Shift+K', icon: Icon.image, run: onImage }]}
+      />
+      <ToolGroup
+        name="Ferramentas de desenho"
+        items={[
+          { tool: 'PEN', label: 'Caneta', key: 'P', icon: Icon.pen },
+          { tool: 'PENCIL', label: 'Lápis', key: 'Shift+P', icon: Icon.pencil },
+        ]}
+      />
+      {btn('TEXT', 'Texto', 'T', <Icon.text />)}
+      <ToolGroup
+        name="Comentários, anotações e medições"
+        items={REVIEW_TOOLS}
+        extras={[
+          { label: ed.showComments ? 'Ocultar comentários' : 'Mostrar comentários', key: 'Shift+C', icon: Icon.comment, run: () => ed.toggleComments() },
+          { label: ed.showAnnotations ? 'Ocultar anotações e medições' : 'Mostrar anotações e medições', icon: Icon.annotate, run: () => ed.toggleAnnotations() },
+        ]}
+      />
+      {(hasSel || ed.canCreateComponent()) && <span className="tsep" />}
       <BooleanTools />
-      {ed.selection.length > 0 && (
+      {hasSel && !ed.hasSection(ed.selection) && (
         <button
           className={'tool' + (ed.selectedNodes().every((n) => n.isMask) ? ' on' : '')}
           title="Usar como máscara (Ctrl+Alt+M)"
@@ -162,13 +272,14 @@ export function Toolbar({ onImage }: { onImage: () => void }) {
         </button>
       )}
       {ed.canCreateComponent() && (
-        <>
-          <span className="tsep" />
-          <button className="tool" title="Criar componente (Ctrl+Alt+K)" aria-label="Criar componente" onClick={() => ed.createComponent()}>
-            <Icon.component />
-          </button>
-        </>
+        <button className="tool" title="Criar componente (Ctrl+Alt+K)" aria-label="Criar componente" onClick={() => ed.createComponent()}>
+          <Icon.component />
+        </button>
       )}
+      <span className="tsep" />
+      {actions}
+      <span className="tsep" />
+      <ModeSwitch />
     </div>
   );
 }

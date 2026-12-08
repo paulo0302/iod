@@ -192,7 +192,7 @@ function drawContent(ctx: CanvasRenderingContext2D, store: DocStore, n: IodNode,
   } else {
     const path = shapePath(n);
     if (n.type !== 'LINE') for (const f of n.fills) if (f.visible) fillPaint(ctx, store, n, path, f);
-    if (n.type === 'FRAME') {
+    if (n.type === 'FRAME' || n.type === 'SECTION') {
       ctx.save();
       if (n.clipsContent) ctx.clip(path);
       drawChildren(ctx, store, n.children, opts);

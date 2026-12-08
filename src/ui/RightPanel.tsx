@@ -328,7 +328,7 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
         <div className="grid2">
           <Num label="X" title="Posição X" value={num('x')} onCommit={(v) => ed.setGeometry('x', v)} />
           <Num label="Y" title="Posição Y" value={num('y')} onCommit={(v) => ed.setGeometry('y', v)} />
-          <Num label={<Icon.rotate />} title="Rotação" value={num('rotation')} scale={-1} suffix="°" onCommit={(v) => ed.setGeometry('rotation', v)} />
+          {!types.has('SECTION') && <Num label={<Icon.rotate />} title="Rotação" value={num('rotation')} scale={-1} suffix="°" onCommit={(v) => ed.setGeometry('rotation', v)} />}
         </div>
         <AbsoluteToggle nodes={nodes} />
       </Section>
@@ -383,6 +383,7 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
 
       <ConstraintsSection nodes={nodes} />
 
+      {!types.has('SECTION') && (
       <Section title="Aparência">
         <div className="grid2">
           <Num label={<Icon.opacity />} title="Opacidade" value={num('opacity')} scale={100} suffix="%" min={0} max={1} onCommit={(v, live) => set({ opacity: v }, live ? 'opacity' : undefined)} />
@@ -390,6 +391,7 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
           {only('RECTANGLE', 'FRAME') && <Num label={<Icon.radius />} title="Raio dos cantos" value={num('cornerRadius')} min={0} onCommit={(v, live) => set({ cornerRadius: v }, live ? 'radius' : undefined)} />}
         </div>
       </Section>
+      )}
 
       {only('POLYGON', 'STAR') && (
         <Section title={only('STAR') ? 'Estrela' : 'Polígono'}>
@@ -472,7 +474,7 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
         </>
       )}
 
-      <Effects nodes={nodes} pop={pop} setPop={setPop} />
+      {!types.has('SECTION') && <Effects nodes={nodes} pop={pop} setPop={setPop} />}
 
       <LayoutGridsSection nodes={nodes} />
 

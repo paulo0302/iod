@@ -5,6 +5,7 @@ import { DocStore } from '../doc/store';
 import { Direction, Interaction, IodNode, Paint } from '../doc/types';
 import { HINT_MS, Player } from '../editor/player';
 import { drawNode } from './renderer';
+import { screenOrigin } from '../editor/prototype';
 
 const BG = '#1c1d20';
 const HINT = '#3b82f6';
@@ -121,7 +122,8 @@ function drawSmart(ctx: CanvasRenderingContext2D, store: DocStore, fromId: strin
   drawNode(ctx, view, toId);
   ctx.restore();
   // Layers only on the old screen fade out where they were.
-  const origin: M = T(-from.x, -from.y);
+  const fo = screenOrigin(store, from.id);
+  const origin: M = T(-fo.x, -fo.y);
   for (const [k, id] of fromKeys) {
     if (toKeys.has(k)) continue;
     const parentKey = k.slice(0, k.lastIndexOf('/'));
@@ -274,7 +276,8 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: Player, now: number
     for (const h of p.hotspots()) {
       if (h.id === scr.id) continue;
       const n = store.get(h.id)!;
-      const m = mul(T(-scr.x, -scr.y - sy), worldMatrix(store, h.id));
+      const so = screenOrigin(store, scr.id);
+      const m = mul(T(-so.x, -so.y - sy), worldMatrix(store, h.id));
       ctx.save();
       ctx.translate(front.x, front.y);
       ctx.scale(s, s);

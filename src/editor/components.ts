@@ -4,7 +4,7 @@
 // every transaction syncComponents() carries changes made to main components
 // into their instances, skipping properties an instance has overridden.
 import { DocStore } from '../doc/store';
-import { IodNode, newId } from '../doc/types';
+import { IodNode, isBoard, newId } from '../doc/types';
 import { fitTextIn } from './layout';
 
 /** Never copied from a source: identity, tree links and values each layer derives itself. */
@@ -151,6 +151,8 @@ function usesHost(store: DocStore, hosts: Set<string>, ids: string[], top: boole
 export function canPlace(store: DocStore, ids: string[], parentId: string): boolean {
   const p = store.get(parentId);
   if (!p || isSealed(p)) return false;
+  // Sections sit only on the page or in other sections.
+  if (!isBoard(p) && ids.some((id) => store.get(id)?.type === 'SECTION')) return false;
   // A component set holds only its variants.
   if (p.isComponentSet) return ids.every((id) => store.get(id)?.isComponent);
   const hosts = hostsOf(store, parentId);

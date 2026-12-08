@@ -331,7 +331,7 @@ export class PluginRun {
         if (this.created >= MAX_CREATED) fail(`Limite de ${MAX_CREATED} camadas criadas por execução`);
         const parentId = parentArg == null ? ed.pageId : this.target(parentArg).id;
         const parent = s.get(parentId)!;
-        if (parent.type !== 'PAGE' && parent.type !== 'FRAME' && parent.type !== 'GROUP') fail('O pai precisa ser a página, um frame ou um grupo');
+        if (parent.type !== 'PAGE' && parent.type !== 'SECTION' && parent.type !== 'FRAME' && parent.type !== 'GROUP') fail('O pai precisa ser a página, uma seção, um frame ou um grupo');
         if (parent.type !== 'PAGE' && (isSealed(parent) || !canPlace(s, [], parentId))) fail('Não dá para colocar camadas dentro de uma instância');
         const n = makeNode(type as NodeType);
         const patch = patchOf(n, props);

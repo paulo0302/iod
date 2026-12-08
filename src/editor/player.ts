@@ -4,7 +4,7 @@
 import { Rect, ap, inv, worldMatrix } from '../doc/geom';
 import { DocStore } from '../doc/store';
 import { Easing, Interaction, IodNode, TriggerType } from '../doc/types';
-import { destValid, screenOf, screensOf } from './prototype';
+import { destValid, isScreen, pageOf, screenOf, screenOrigin, screensOf } from './prototype';
 
 /** A screen shown over the current one, with the interaction that opened it. */
 export interface Overlay {
@@ -104,7 +104,8 @@ export class Player {
 
   /** Still valid: the screen exists on the page. A deleted screen ends the presentation. */
   alive(): boolean {
-    return this.node(this.screen)?.parent === this.pageId;
+    const n = this.node(this.screen);
+    return isScreen(this.store, n) && pageOf(this.store, n!.id)?.id === this.pageId;
   }
 
   // ---- Geometry ---------------------------------------------------------
@@ -193,14 +194,14 @@ export class Player {
       const r = this.overlayRect(top);
       if (px < r.x || py < r.y || px > r.x + r.w || py > r.y + r.h) return { path: [], outside: true };
       const s = this.scaleOf(this.screen);
-      const n = this.node(top.screen)!;
-      return { path: this.pathAt(top.screen, n.x + (px - r.x) / s, n.y + (py - r.y) / s), outside: false };
+      const o = screenOrigin(this.store, top.screen);
+      return { path: this.pathAt(top.screen, o.x + (px - r.x) / s, o.y + (py - r.y) / s), outside: false };
     }
     const r = this.viewport(this.screen);
     if (px < r.x || py < r.y || px > r.x + r.w || py > r.y + r.h) return { path: [], outside: false };
     const s = this.scaleOf(this.screen);
-    const n = this.node(this.screen)!;
-    return { path: this.pathAt(this.screen, n.x + (px - r.x) / s, n.y + (py - r.y) / s + this.scrollY), outside: false };
+    const o = screenOrigin(this.store, this.screen);
+    return { path: this.pathAt(this.screen, o.x + (px - r.x) / s, o.y + (py - r.y) / s + this.scrollY), outside: false };
   }
 
   /** Deepest-first chain of layers containing a page point, ending at the screen. */
@@ -357,7 +358,7 @@ export class Player {
         const scr = this.node(this.screen);
         if (!target || !scr || screenOf(this.store, it.dest)?.id !== this.screen) return;
         const q = ap(worldMatrix(this.store, it.dest), 0, 0);
-        const to = this.clampScroll(q.y - scr.y);
+        const to = this.clampScroll(q.y - screenOrigin(this.store, scr.id).y);
         if (to === this.scrollY) return;
         if (it.transition === 'INSTANT') this.scrollY = to;
         else this.anim = { kind: 'scroll', from: this.scrollY, to, it, start: now };

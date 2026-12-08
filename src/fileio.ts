@@ -1,4 +1,4 @@
-import { parentMatrix, visualBounds } from './doc/geom';
+import { parentMatrix, visualBounds, worldBounds } from './doc/geom';
 import { DocStore } from './doc/store';
 import { IodDocument, parseDocument } from './doc/types';
 import { loadImage } from './render/images';
@@ -57,8 +57,35 @@ async function loadImagesUnder(store: DocStore, ids: string[]) {
   await Promise.all(waits);
 }
 
-/** Render nodes (in world space) to an image blob. */
+/** The page a slice is on, when exporting exactly one slice (it exports what lies under it). */
+export function sliceExport(store: DocStore, ids: string[]): { page: string; bounds: { x: number; y: number; w: number; h: number } } | null {
+  const n = ids.length === 1 ? store.get(ids[0]) : undefined;
+  if (n?.type !== 'SLICE') return null;
+  let p = store.get(n.parent);
+  while (p && p.type !== 'PAGE') p = store.get(p.parent);
+  return p ? { page: p.id, bounds: worldBounds(store, n.id) } : null;
+}
+
+/** Render nodes (in world space) to an image blob; a single slice renders the page area it covers. */
 export async function renderToBlob(store: DocStore, ids: string[], scale: number, type: 'png' | 'jpg'): Promise<Blob> {
+  const slice = sliceExport(store, ids);
+  if (slice) {
+    const { x, y, w, h } = slice.bounds;
+    if (w <= 0 || h <= 0) throw new Error('Nada para exportar.');
+    const kids = store.get(slice.page)!.children;
+    await loadImagesUnder(store, kids);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext('2d')!;
+    if (type === 'jpg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+    drawChildren(ctx, store, kids);
+    return new Promise((res, rej) => canvas.toBlob((bl) => (bl ? res(bl) : rej(new Error('Falha ao gerar imagem.'))), type === 'jpg' ? 'image/jpeg' : 'image/png', 0.92));
+  }
   const b = visualBounds(store, ids);
   if (!b || b.w <= 0 || b.h <= 0) throw new Error('Nada para exportar.');
   await loadImagesUnder(store, ids);

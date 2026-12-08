@@ -22,16 +22,16 @@ import {
 import { DocStore } from '../doc/store';
 import { SLOT_KEY, SLOT_TYPE, StyleSlot, fontOf, slotApplies, styleById, styleValues, stylesOf, syncStyles } from './styles';
 import { cleanPart, formatVariantName, parseVariantName, pickVariant, setOf, boundLayers, valuesOf, variantProps, variantsOf } from './variants';
-import { BooleanOp, CommentThread, ComponentProp, MAX_AUTHOR, MAX_COMMENT, MAX_MESSAGES, MAX_THREADS, DEFAULT_TEXT_FONT, Interaction, IodNode, Flow, makeInteraction, Style, StyleType, VarCollection, VarType, VarValue, Variable, defaultEffect, NodeType, Paint, ShapeTool, TYPE_LABEL, VPoint, isGradient, isGroupLike, makeNode, newId, solid } from '../doc/types';
+import { BooleanOp, CommentThread, ComponentProp, MAX_AUTHOR, MAX_COMMENT, MAX_MESSAGES, MAX_THREADS, MAX_ANNOTATION, MAX_MEASURES, DEFAULT_TEXT_FONT, Interaction, IodNode, Flow, makeInteraction, Style, StyleType, VarCollection, VarType, VarValue, Variable, defaultEffect, NodeType, Paint, ShapeTool, TYPE_LABEL, VPoint, isBoard, isGradient, isGroupLike, makeNode, newId, solid } from '../doc/types';
 import { computeBoolean, outlineContours, updateBooleans } from '../render/boolean';
-import { destValid, screenOf, screensOf, toScreen } from './prototype';
+import { destValid, isScreen, screenOf, screensOf, toScreen } from './prototype';
 import { BINDABLE, bindable, collectionsOf, findVar, syncVariables } from './variables';
 import { applyConstraints, inFlow, isAutoLayout, relayout } from './layout';
 import { canHostInstance, canPlace, detachInstance, instanceNodes, isInstance, isMirror, isSealed, isTopInstance, rebaseCopy, resetOverrides, swapInstance, syncComponents } from './components';
 import { anchor, localPoints, nearestOnPath, normalize, pathBounds, splitSegment, toggleSmooth } from '../doc/vector';
 import { hitShape, textSize } from '../render/shapes';
 
-export type Tool = 'MOVE' | 'HAND' | 'FRAME' | 'TEXT' | 'PEN' | 'COMMENT' | ShapeTool;
+export type Tool = 'MOVE' | 'SCALE' | 'HAND' | 'FRAME' | 'SECTION' | 'SLICE' | 'PENCIL' | 'ANNOTATE' | 'MEASURE' | 'TEXT' | 'PEN' | 'COMMENT' | ShapeTool;
 /** A snapping guide in world space. */
 export interface Guide {
   x1: number;
@@ -81,7 +81,8 @@ type Drag =
   | { kind: 'pathHandle'; index: number; which: 'in' | 'out'; orig: VPoint[]; m0: M }
   | { kind: 'gradient'; which: 0 | 1; m0: M }
   | { kind: 'resize'; id: string; handle: Handle; m0: M; parentWorld: M; w0: number; h0: number; sub: Record<string, IodNode> }
-  | { kind: 'resizeMulti'; handle: Handle; r0: Rect; items: { id: string; c: Pt; w: number; h: number; parentWorld: M; type: NodeType }[] }
+  | { kind: 'resizeMulti'; handle: Handle; r0: Rect; items: { id: string; c: Pt; w: number; h: number; parentWorld: M; type: NodeType }[]; sub: Record<string, IodNode> }
+  | { kind: 'pencil' }
   | { kind: 'rotate'; c: Pt; a0: number; items: { id: string; rot: number; c: Pt; parentWorld: M }[] }
   | { kind: 'lineEnd'; id: string; which: 0 | 1; other: Pt; parentWorld: M }
   | { kind: 'marquee'; sx: number; sy: number; base: string[] }
@@ -112,6 +113,18 @@ export class Editor {
   pageId: string;
   selection: string[] = [];
   tool: Tool = 'MOVE';
+  /** Pencil stroke being drawn: its container and the points so far (world). */
+  pencil: { parentId: string; pts: Pt[] } | null = null;
+  /** The layer whose annotation is being written. */
+  annotating: string | null = null;
+  /** Measure tool: the first layer picked, waiting for the second. */
+  measureFrom: string | null = null;
+  /** Annotations and kept measurements drawn on the canvas. */
+  showAnnotations = true;
+  /** The actions palette (Ctrl+K) is open. */
+  actionsOpen = false;
+  /** Scale tool: the factor of the scale in progress (1 when none). */
+  scaleRatio = 1;
   lastShape: ShapeTool = 'RECTANGLE';
   cam = { x: 0, y: 0, zoom: 1 };
   viewport = { w: 800, h: 600 };
@@ -215,6 +228,10 @@ export class Editor {
 
   // ---- Queries -----------------------------------------------------------
   node = (id: string) => this.store.get(id)!;
+  /** Tools that select and drag layers (the scale tool resizes by scaling everything). */
+  get picking() {
+    return this.tool === 'MOVE' || this.tool === 'SCALE';
+  }
   pages = () => this.store.get(this.store.doc.root)!.children.filter((c) => this.store.get(c)?.type === 'PAGE');
   page = () => this.node(this.pageId);
   selectedNodes = () => this.selection.map((id) => this.node(id));
@@ -277,17 +294,19 @@ export class Editor {
         }
         return id;
       }
-      if (n.type === 'FRAME' || n.type === 'GROUP') {
+      if (n.type === 'FRAME' || n.type === 'GROUP' || n.type === 'SECTION') {
         if (!(n.type === 'FRAME' && n.clipsContent && !inBox))
           for (let i = n.children.length - 1; i >= 0; i--) {
             const r = visit(n.children[i], m);
             if (r) return r;
           }
         if (n.type === 'GROUP') return null;
-        // A top-level frame with content is picked by its name label; its background acts like the canvas.
-        if (n.children.length && this.store.get(n.parent)?.type === 'PAGE' && !isInstance(n)) return null;
+        // A screen or section with content is picked by its name label; its background acts like the canvas.
+        if (n.children.length && isBoard(this.store.get(n.parent)) && !isInstance(n)) return null;
       }
       if (n.type === 'LINE') return Math.abs(lp.y) <= tol && lp.x >= -tol && lp.x <= n.w + tol ? id : null;
+      // A slice is invisible: only its outline can be clicked, so what is under it stays reachable.
+      if (n.type === 'SLICE') return inBox && (lp.x <= tol || lp.y <= tol || lp.x >= n.w - tol || lp.y >= n.h - tol) ? id : null;
       if (n.type === 'ELLIPSE') {
         const rx = n.w / 2 + tol,
           ry = n.h / 2 + tol;
@@ -319,22 +338,25 @@ export class Editor {
     return t;
   }
 
-  /** Deepest frame (or the page) containing a world point, skipping `exclude` subtrees. */
-  frameAt(p: Pt, exclude: string[] = []): string {
+  /**
+   * Deepest frame or section (or the page) containing a world point, skipping
+   * `exclude` subtrees. With `boards`, only sections count (where a section can go).
+   */
+  frameAt(p: Pt, exclude: string[] = [], boards = false): string {
     const visit = (id: string, pm: M): string | null => {
       const n = this.store.get(id);
       if (!n || !n.visible || exclude.some((e) => this.store.isAncestor(e, id))) return null;
-      if ((n.type !== 'FRAME' && n.type !== 'GROUP') || isSealed(n)) return null;
+      if (boards ? n.type !== 'SECTION' : (n.type !== 'FRAME' && n.type !== 'GROUP' && n.type !== 'SECTION') || isSealed(n)) return null;
       const m = mul(pm, localMatrix(n));
       const lp = ap(inv(m), p.x, p.y);
       const inside = lp.x >= 0 && lp.y >= 0 && lp.x <= n.w && lp.y <= n.h;
-      if (n.type === 'FRAME' && !inside) return null;
+      if (n.type !== 'GROUP' && !inside) return null;
       for (let i = n.children.length - 1; i >= 0; i--) {
         const r = visit(n.children[i], m);
         if (r) return r;
       }
       // A component set takes only variants, so nothing is drawn or dropped into it directly.
-      return n.type === 'FRAME' && !n.locked && !n.isComponentSet ? id : null;
+      return (n.type === 'FRAME' || n.type === 'SECTION') && !n.locked && !n.isComponentSet ? id : null;
     };
     const page = this.page();
     for (let i = page.children.length - 1; i >= 0; i--) {
@@ -394,7 +416,8 @@ export class Editor {
     if (o.single?.locked) return null;
     const hp = this.handlePoints(o);
     for (const h of this.visibleHandles(o)) if (Math.abs(sx - hp[h].x) <= 6 && Math.abs(sy - hp[h].y) <= 6) return { handle: h };
-    // Rotation zone: just outside each corner.
+    // Rotation zone: just outside each corner (sections don't rotate).
+    if (this.selection.some((id) => this.node(id).type === 'SECTION')) return null;
     for (const h of ['nw', 'ne', 'se', 'sw'] as Handle[]) {
       const d = Math.hypot(sx - hp[h].x, sy - hp[h].y);
       if (d > 6 && d < 22 && !this.pointInQuad({ x: sx, y: sy }, o.pts)) return { rotate: true };
@@ -441,7 +464,7 @@ export class Editor {
   cursorAt(sx: number, sy: number): string {
     if (this.spaceDown || this.tool === 'HAND' || this.readOnly) return this.drag?.kind === 'pan' ? 'grabbing' : 'grab';
     if (this.tool === 'TEXT') return 'text';
-    if (this.tool !== 'MOVE') return 'crosshair';
+    if (!this.picking) return this.tool === 'ANNOTATE' || this.tool === 'MEASURE' ? 'pointer' : 'crosshair';
     if (this.gradientHit(sx, sy) != null) return 'move';
     if (this.connectHandleHit(sx, sy)) return 'crosshair';
     const h = this.overlayHit(sx, sy);
@@ -497,7 +520,9 @@ export class Editor {
     this.select(this.selection.includes(id) ? this.selection.filter((s) => s !== id) : [...this.selection, id]);
   }
   setTool(t: Tool) {
-    if (this.devMode && t !== 'MOVE' && t !== 'HAND') return;
+    if (this.devMode && !['MOVE', 'HAND', 'ANNOTATE', 'MEASURE'].includes(t)) return;
+    if (t !== 'ANNOTATE') this.annotating = null;
+    if (t !== 'MEASURE') this.measureFrom = null;
     if (this.editingText) this.finishTextEdit();
     if (this.pen && t !== 'PEN') this.finishPen();
     if (this.pathEdit && t !== 'MOVE') this.exitPathEdit();
@@ -506,7 +531,7 @@ export class Editor {
       if (!this.showComments) this.openThread = null;
     }
     this.tool = t;
-    if (t !== 'MOVE' && t !== 'HAND' && t !== 'FRAME' && t !== 'TEXT' && t !== 'PEN' && t !== 'COMMENT') this.lastShape = t;
+    if (t in SHAPE_TYPE) this.lastShape = t as ShapeTool;
     this.emit();
   }
   setPage(id: string) {
@@ -611,6 +636,7 @@ export class Editor {
         const n = this.node(id);
         if (key === 'x' || key === 'y') this.store.update(id, { [key]: value });
         else if (key === 'rotation') {
+          if (n.type === 'SECTION') continue;
           const c = ap(worldMatrix(this.store, id), n.w / 2, n.h / 2);
           this.store.update(id, { rotation: normDeg(value) });
           this.setWorldCentre(id, c, n.w, n.h, parentMatrix(this.store, id));
@@ -757,7 +783,7 @@ export class Editor {
   paste() {
     if (!this.clipboard) return;
     const sel = this.selection.length === 1 ? this.node(this.selection[0]) : null;
-    let target = sel && sel.type === 'FRAME' ? sel.id : sel ? this.node(sel.parent!).id : this.pageId;
+    let target = sel && (sel.type === 'FRAME' || sel.type === 'SECTION') ? sel.id : sel ? this.node(sel.parent!).id : this.pageId;
     while (isSealed(this.node(target)) || this.node(target).isComponentSet) target = this.node(target).parent!;
     const created: string[] = [];
     this.store.transact(() => {
@@ -765,7 +791,7 @@ export class Editor {
         const { root, nodes } = this.copyOf(r, this.clipboard!.nodes);
         this.store.insertTree(root, nodes, target);
         // A component can't end up inside itself: such a copy goes on the page.
-        if (!canPlace(this.store, [root], target)) this.reparentKeep(root, this.pageId);
+        if (!canPlace(this.store, [root], target)) this.reparentKeep(root, this.boardOf(target));
         created.push(root);
       }
       this.fitGroups(created);
@@ -776,7 +802,8 @@ export class Editor {
   /** Wrap the selection in a new GROUP or FRAME. */
   wrapSelection(type: 'GROUP' | 'FRAME') {
     const ids = this.topSelection();
-    if (!ids.length || ids.some((id) => isMirror(this.node(id)))) return;
+    // Sections only go on the page or in sections, never in a group or frame.
+    if (!ids.length || ids.some((id) => isMirror(this.node(id))) || this.hasSection(ids)) return;
     const first = this.node(ids[0]);
     const parentId = first.parent!;
     const parent = this.node(parentId);
@@ -808,6 +835,242 @@ export class Editor {
     });
     this.select([wrapId]);
   }
+  // ---- Scale tool ----------------------------------------------------------
+  /** Scale a layer and everything in it from a snapshot: sizes, strokes, radii, type, effects, spacing. */
+  private scaleDeep(id: string, k: number, snap: Record<string, IodNode>, root: boolean) {
+    const o = snap[id];
+    if (!o || !this.store.get(id)) return;
+    const m = (v: number) => v * k;
+    const patch: Partial<IodNode> = {
+      w: o.type === 'LINE' ? Math.max(0, m(o.w)) : Math.max(0.01, m(o.w)),
+      h: o.type === 'LINE' ? 0 : Math.max(0.01, m(o.h)),
+      strokeWeight: m(o.strokeWeight),
+      strokeSides: o.strokeSides.map(m),
+      dashPattern: o.dashPattern.map(m),
+      cornerRadius: m(o.cornerRadius),
+      fontSize: Math.max(0.5, m(o.fontSize)),
+      effects: o.effects.map((e) => ({ ...e, x: m(e.x), y: m(e.y), blur: m(e.blur), spread: m(e.spread) })),
+      itemSpacing: m(o.itemSpacing),
+      paddingTop: m(o.paddingTop),
+      paddingRight: m(o.paddingRight),
+      paddingBottom: m(o.paddingBottom),
+      paddingLeft: m(o.paddingLeft),
+      layoutGrids: o.layoutGrids.map((g) => ({ ...g, size: Math.max(1, m(g.size)), gutter: m(g.gutter), offset: m(g.offset) })),
+    };
+    if (!root) Object.assign(patch, { x: m(o.x), y: m(o.y) });
+    this.store.update(id, patch);
+    for (const c of o.children) this.scaleDeep(c, k, snap, false);
+  }
+  /** The scale factor a handle drag asks for (proportional; corners take the larger axis). */
+  private scaleFactor(h: Handle, pl: Pt, w0: number, h0: number) {
+    const rx = !w0 ? null : h.includes('e') ? pl.x / w0 : h.includes('w') ? (w0 - pl.x) / w0 : null;
+    const ry = !h0 ? null : h.includes('s') ? pl.y / h0 : h.includes('n') ? (h0 - pl.y) / h0 : null;
+    const k = rx != null && ry != null ? Math.max(rx, ry) : (rx ?? ry ?? 1);
+    return Number.isFinite(k) ? Math.max(0.01, k) : 1;
+  }
+  /** Scale tool (K) on one layer: everything grows or shrinks with it, the opposite side stays put. */
+  private doScale(d: Extract<Drag, { kind: 'resize' }>, w: Pt) {
+    const h = d.handle;
+    const k = this.scaleFactor(h, ap(inv(d.m0), w.x, w.y), d.w0, d.h0);
+    const nw = d.w0 * k,
+      nh = d.h0 * k;
+    const nx = h.includes('w') ? d.w0 - nw : h.includes('e') ? 0 : (d.w0 - nw) / 2;
+    const ny = h.includes('n') ? d.h0 - nh : h.includes('s') ? 0 : (d.h0 - nh) / 2;
+    this.store.transact(() => {
+      this.scaleDeep(d.id, k, d.sub, true);
+      const p = centreToLocal(d.parentWorld, ap(d.m0, nx + nw / 2, ny + nh / 2), nw, nh);
+      this.store.update(d.id, { x: p.x, y: p.y });
+      if (this.node(d.id).type === 'TEXT') this.fitText(d.id);
+      this.fitGroups([d.id]);
+    });
+    this.scaleRatio = k;
+    this.emit();
+  }
+  /** Scale tool on several layers: they scale together around the opposite side of their box. */
+  private doScaleMulti(d: Extract<Drag, { kind: 'resizeMulti' }>, w: Pt) {
+    const r = d.r0;
+    const k = this.scaleFactor(d.handle, { x: w.x - r.x, y: w.y - r.y }, r.w, r.h);
+    const h = d.handle;
+    const ax = h.includes('w') ? r.x + r.w : h.includes('e') ? r.x : r.x + r.w / 2;
+    const ay = h.includes('n') ? r.y + r.h : h.includes('s') ? r.y : r.y + r.h / 2;
+    this.store.transact(() => {
+      for (const it of d.items) {
+        this.scaleDeep(it.id, k, d.sub, true);
+        const n = this.node(it.id);
+        this.setWorldCentre(it.id, { x: ax + (it.c.x - ax) * k, y: ay + (it.c.y - ay) * k }, n.w, n.h, it.parentWorld);
+        if (n.type === 'TEXT') this.fitText(it.id);
+      }
+      this.fitGroups(d.items.map((i) => i.id));
+    });
+    this.scaleRatio = k;
+    this.emit();
+  }
+
+  // ---- Pencil ---------------------------------------------------------------
+  /** End a pencil stroke: simplify it and keep it as a smooth open vector. */
+  private finishPencil() {
+    const pen = this.pencil;
+    this.pencil = null;
+    if (!pen || pen.pts.length < 2 || !this.store.get(pen.parentId)) return this.emit();
+    const im = inv(worldMatrix(this.store, pen.parentId));
+    const local = simplify(
+      pen.pts.map((p) => ap(im, p.x, p.y)),
+      1.5 / this.cam.zoom,
+    );
+    if (local.length < 2) return this.emit();
+    // Smooth handles through the kept points (Catmull-Rom).
+    const pts: VPoint[] = local.map((p, i) => {
+      if (i === 0 || i === local.length - 1) return anchor(p.x, p.y);
+      const a = local[i - 1],
+        b = local[i + 1];
+      const tx = (b.x - a.x) / 6,
+        ty = (b.y - a.y) / 6;
+      return { x: p.x, y: p.y, ix: p.x - tx, iy: p.y - ty, ox: p.x + tx, oy: p.y + ty };
+    });
+    const count = this.node(pen.parentId).children.filter((c) => this.node(c).type === 'VECTOR').length;
+    const node = makeNode('VECTOR', { x: 0, y: 0, w: 0, h: 0, name: `Traço ${count + 1}`, strokeWeight: 2, strokeCap: 'ROUND', strokeJoin: 'ROUND' });
+    this.store.transact(() => {
+      this.store.insert(node, pen.parentId);
+      this.writePoints(node.id, pts, false);
+    });
+    this.selection = [node.id];
+    this.emit();
+  }
+
+  // ---- Annotations and measurements -----------------------------------------
+  /** The layer the annotate and measure tools pick at a point: what a click would select, or the frame there. */
+  pickAt(w: Pt): string | null {
+    const hit = this.hitTest(w);
+    if (hit) return this.selectTarget(hit);
+    const f = this.frameAt(w);
+    return f === this.pageId ? null : f;
+  }
+  private annotateAt(w: Pt) {
+    const id = this.devMode ? this.devPick(w) : this.pickAt(w);
+    this.annotating = id;
+    this.select(id ? [id] : []);
+  }
+  /** Write (or clear, with empty text) a layer's annotation. */
+  setAnnotation(id: string, text: string) {
+    const n = this.store.get(id);
+    if (!n) return;
+    const t = text.trim().slice(0, MAX_ANNOTATION);
+    if (t !== n.annotation) this.store.transact(() => this.store.update(id, { annotation: t }));
+    this.annotating = null;
+    this.emit();
+  }
+  editAnnotation(id: string | null) {
+    this.annotating = id;
+    if (id) this.select([id]);
+    else this.emit();
+  }
+  /** Layers on this page with an annotation. */
+  annotated(): IodNode[] {
+    const out: IodNode[] = [];
+    const walk = (id: string) => {
+      for (const c of this.node(id).children) {
+        const n = this.node(c);
+        if (!n.visible) continue;
+        if (n.annotation) out.push(n);
+        walk(c);
+      }
+    };
+    walk(this.pageId);
+    return out;
+  }
+  private measureAt(w: Pt) {
+    const id = this.devMode ? this.devPick(w) : this.pickAt(w);
+    if (!id) {
+      this.measureFrom = null;
+      return this.select([]);
+    }
+    if (!this.measureFrom || this.measureFrom === id) {
+      this.measureFrom = id;
+      return this.select([id]);
+    }
+    this.addMeasure(this.measureFrom, id);
+    this.measureFrom = null;
+    this.select([id]);
+  }
+  addMeasure(a: string, b: string) {
+    const page = this.page();
+    if (page.measures.length >= MAX_MEASURES || page.measures.some((m) => (m.a === a && m.b === b) || (m.a === b && m.b === a))) return;
+    // Overlapping layers have no gap to keep.
+    if (!this.measureBetween(a, b).length) return;
+    this.store.transact(() => this.store.update(page.id, { measures: [...page.measures, { id: newId(), a, b }] }));
+  }
+  removeMeasure(id: string) {
+    const page = this.page();
+    this.store.transact(() => this.store.update(page.id, { measures: page.measures.filter((m) => m.id !== id) }));
+  }
+  /** Kept measurements whose layers are still on this page and visible, with their lines. */
+  savedMeasures(): { id: string; lines: { a: Pt; b: Pt; d: number }[] }[] {
+    return this.page()
+      .measures.filter((m) => this.pageOf(m.a) === this.pageId && this.pageOf(m.b) === this.pageId && !this.isHiddenOrLocked(m.a) && !this.isHiddenOrLocked(m.b))
+      .map((m) => ({ id: m.id, lines: this.measureBetween(m.a, m.b) }));
+  }
+  toggleAnnotations() {
+    this.showAnnotations = !this.showAnnotations;
+    this.emit();
+  }
+  setActionsOpen(on: boolean) {
+    this.actionsOpen = on;
+    this.emit();
+  }
+
+  /** Whether any of these layers is a section. */
+  hasSection(ids: string[]) {
+    return ids.some((id) => this.store.get(id)?.type === 'SECTION');
+  }
+  /** The nearest section or page holding (or being) a layer. */
+  boardOf(id: string): string {
+    let cur: string | null = id;
+    while (cur) {
+      const n = this.store.get(cur);
+      if (!n) break;
+      if (isBoard(n)) return n.id;
+      cur = n.parent;
+    }
+    return this.pageId;
+  }
+
+  /** A new section takes the layers on its board that lie entirely inside it. */
+  private adoptInto(sectionId: string) {
+    const sec = this.node(sectionId);
+    const board = this.node(sec.parent!);
+    const r = worldBounds(this.store, sectionId);
+    const inside = board.children.filter((c) => {
+      if (c === sectionId || isMirror(this.node(c))) return false;
+      const b = worldBounds(this.store, c);
+      return b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
+    });
+    if (!inside.length) return;
+    // The section goes below what it takes, so those keep their stacking.
+    this.store.reparent(sectionId, board.id, Math.min(...inside.map((c) => board.children.indexOf(c))));
+    for (const c of inside) this.reparentKeep(c, sectionId);
+  }
+
+  /** Put the selected layers (all on one section or the page) in a new section around them. */
+  wrapInSection() {
+    const ids = this.topSelection();
+    if (!ids.length || ids.some((id) => isMirror(this.node(id)))) return;
+    const boardId = this.node(ids[0]).parent!;
+    if (!isBoard(this.node(boardId)) || ids.some((id) => this.node(id).parent !== boardId)) return;
+    const b = unionBounds(this.store, ids)!;
+    const pad = 40;
+    const local = ap(inv(worldMatrix(this.store, boardId)), b.x - pad, b.y - pad);
+    const siblings = this.node(boardId).children.filter((c) => this.node(c).type === 'SECTION').length;
+    const sec = makeNode('SECTION', { name: `Seção ${siblings + 1}`, x: Math.round(local.x), y: Math.round(local.y), w: Math.round(b.w + pad * 2), h: Math.round(b.h + pad * 2) });
+    const board = this.node(boardId);
+    const at = Math.min(...ids.map((id) => board.children.indexOf(id)));
+    this.store.transact(() => {
+      this.store.insert(sec, boardId, at);
+      const ordered = [...ids].sort((a, c) => this.node(boardId).children.indexOf(a) - this.node(boardId).children.indexOf(c));
+      for (const id of ordered) this.reparentKeep(id, sec.id);
+    });
+    this.select([sec.id]);
+  }
+
   /**
    * Ctrl+Alt+M: group the selection with its bottom layer as a mask (the
    * layers above show only through its shape), or, when every selected layer
@@ -815,7 +1078,7 @@ export class Editor {
    */
   toggleMask() {
     const ids = this.topSelection();
-    if (!ids.length || ids.some((id) => isMirror(this.node(id)))) return;
+    if (!ids.length || ids.some((id) => isMirror(this.node(id))) || this.hasSection(ids)) return;
     if (ids.every((id) => this.node(id).isMask)) {
       this.store.transact(() => {
         ids.forEach((id) => this.store.update(id, { isMask: false }));
@@ -841,7 +1104,7 @@ export class Editor {
   addAutoLayout() {
     const ids = this.topSelection();
     // Adding auto layout reorders children, which an instance can't do.
-    if (!ids.length || ids.some((id) => isMirror(this.node(id))) || (ids.length === 1 && isInstance(this.node(ids[0])))) return;
+    if (!ids.length || ids.some((id) => isMirror(this.node(id))) || (ids.length === 1 && isInstance(this.node(ids[0]))) || this.hasSection(ids)) return;
     const one = ids.length === 1 ? this.node(ids[0]) : null;
     let frameId = one && one.type === 'FRAME' && !isAutoLayout(one) ? one.id : '';
     this.store.transact(() => {
@@ -909,7 +1172,7 @@ export class Editor {
       });
       return;
     }
-    if (ids.length < 2 || ids.some((id) => isMirror(this.node(id)))) return;
+    if (ids.length < 2 || ids.some((id) => isMirror(this.node(id))) || this.hasSection(ids)) return;
     let bid = '';
     this.store.transact(() => {
       this.wrapSelection('GROUP');
@@ -933,7 +1196,7 @@ export class Editor {
 
   /** Ctrl+E: turn shapes and boolean layers into plain vectors with their current outline. */
   flattenSelection() {
-    const ids = this.structural().filter((id) => !['TEXT', 'GROUP', 'FRAME', 'VECTOR'].includes(this.node(id).type));
+    const ids = this.structural().filter((id) => !['TEXT', 'GROUP', 'FRAME', 'SECTION', 'VECTOR'].includes(this.node(id).type));
     if (!ids.length) return;
     this.store.transact(() => {
       for (const id of ids) {
@@ -972,7 +1235,7 @@ export class Editor {
   /** Whether the selection can become a component (Ctrl+Alt+K). */
   canCreateComponent(): boolean {
     const ids = this.topSelection();
-    if (!ids.length || ids.some((id) => isMirror(this.node(id)) || this.node(id).isComponent)) return false;
+    if (!ids.length || ids.some((id) => isMirror(this.node(id)) || this.node(id).isComponent) || this.hasSection(ids)) return false;
     // A main component can't sit inside another component or contain one.
     if (this.ancestors(ids[0]).some((a) => this.node(a).isComponent)) return false;
     const hasMain = (id: string): boolean => this.node(id).isComponent || this.node(id).children.some(hasMain);
@@ -1234,15 +1497,22 @@ export class Editor {
   /** Marks a screen ready (or not) for development. */
   setDevReady(id: string, on: boolean) {
     const n = this.store.get(id);
-    if (!n || n.type !== 'FRAME' || this.store.get(n.parent)?.type !== 'PAGE') return;
+    if (!n || !(n.type === 'SECTION' || isScreen(this.store, n))) return;
     this.store.transact(() => this.store.update(id, { devReady: on }));
   }
 
-  /** The current page's screens marked ready for development. */
+  /** The current page's screens and sections marked ready for development. */
   readyScreens(): IodNode[] {
-    return this.page()
-      .children.map((c) => this.node(c))
-      .filter((n) => n.type === 'FRAME' && n.devReady);
+    const out: IodNode[] = [];
+    const walk = (id: string) => {
+      for (const c of this.node(id).children) {
+        const n = this.node(c);
+        if ((n.type === 'FRAME' || n.type === 'SECTION') && n.devReady) out.push(n);
+        if (n.type === 'SECTION') walk(c);
+      }
+    };
+    walk(this.pageId);
+    return out;
   }
 
   /**
@@ -1251,8 +1521,12 @@ export class Editor {
    */
   measurements(): { a: Pt; b: Pt; d: number }[] {
     if (this.selection.length !== 1 || !this.hover || this.hover === this.selection[0]) return [];
-    const A = worldBounds(this.store, this.selection[0]);
-    const B = worldBounds(this.store, this.hover);
+    return this.measureBetween(this.selection[0], this.hover);
+  }
+  /** Distance lines between two layers (or between one and the layer holding it). */
+  measureBetween(aId: string, bId: string): { a: Pt; b: Pt; d: number }[] {
+    const A = worldBounds(this.store, aId);
+    const B = worldBounds(this.store, bId);
     const out: { a: Pt; b: Pt; d: number }[] = [];
     const seg = (a: Pt, b: Pt) => {
       const d = Math.hypot(b.x - a.x, b.y - a.y);
@@ -1515,7 +1789,7 @@ export class Editor {
   /** The current page's flows whose start screen still exists. */
   flows(): Flow[] {
     const page = this.page();
-    return page.flows.filter((f) => this.store.get(f.start)?.parent === page.id);
+    return page.flows.filter((f) => isScreen(this.store, this.store.get(f.start)) && this.pageOf(f.start) === page.id);
   }
 
   private setFlows(fn: (l: Flow[]) => Flow[]) {
@@ -2272,11 +2546,19 @@ export class Editor {
       return this.emit();
     }
     if (e.button !== 0) return;
+    if (this.tool === 'ANNOTATE') return this.annotateAt(w);
+    if (this.tool === 'MEASURE') return this.measureAt(w);
     if (this.devMode) {
       const id = this.devPick(w);
       return this.select(id ? [id] : []);
     }
     if (this.tool === 'PEN') return this.penDown(w, e);
+    if (this.tool === 'PENCIL') {
+      this.select([]);
+      this.pencil = { parentId: this.frameAt(w), pts: [w] };
+      this.drag = { kind: 'pencil' };
+      return this.emit();
+    }
     if (this.pathEdit && this.tool === 'MOVE') {
       if (this.pathDown(w, e)) return;
       this.exitPathEdit();
@@ -2290,8 +2572,8 @@ export class Editor {
       } else this.draftComment = w;
       return this.emit();
     }
-    if (this.tool !== 'MOVE') {
-      const parentId = this.frameAt(w);
+    if (!this.picking) {
+      const parentId = this.frameAt(w, [], this.tool === 'SECTION');
       const start = this.tool === 'TEXT' ? w : this.snapPoint(w, [], parentId);
       this.store.begin();
       this.drag = { kind: 'create', tool: this.tool, parentId, parentWorld: worldMatrix(this.store, parentId), start, ssx: e.sx, ssy: e.sy, id: null };
@@ -2334,7 +2616,7 @@ export class Editor {
           parentWorld: parentMatrix(this.store, id),
           w0: n.w,
           h0: n.h,
-          sub: isGroupLike(n) ? this.snapshotSubtree(id) : {},
+          sub: isGroupLike(n) || this.tool === 'SCALE' ? this.snapshotSubtree(id) : {},
         };
       } else {
         this.drag = {
@@ -2345,6 +2627,7 @@ export class Editor {
             const n = this.node(id);
             return { id, c: ap(worldMatrix(this.store, id), n.w / 2, n.h / 2), w: n.w, h: n.h, parentWorld: parentMatrix(this.store, id), type: n.type };
           }),
+          sub: this.tool === 'SCALE' ? Object.assign({}, ...this.topSelection().map((id) => this.snapshotSubtree(id))) : {},
         };
       }
       return;
@@ -2445,8 +2728,9 @@ export class Editor {
       return this.emit();
     }
     if (!d) {
-      const hit = this.tool === 'MOVE' && !this.spaceDown && !this.readOnly ? (this.devMode ? this.devPick(w) : this.hitTest(w)) : null;
-      const h = hit && !this.devMode ? this.selectTarget(hit) : hit;
+      const looks = this.picking || this.tool === 'ANNOTATE' || this.tool === 'MEASURE';
+      const hit = looks && !this.spaceDown && !this.readOnly ? (this.devMode ? this.devPick(w) : this.pickAt(w)) : null;
+      const h = hit && !this.devMode && this.picking ? this.selectTarget(hit) : hit;
       if (h !== this.hover) {
         this.hover = h;
         this.emit();
@@ -2488,12 +2772,22 @@ export class Editor {
           }
         });
         const exclude = d.items.map((i) => i.id);
-        const target = this.frameAt(w, exclude);
+        const target = this.frameAt(w, exclude, this.hasSection(exclude));
         this.dropTarget = d.items.some((i) => this.containerOf(i.id) !== target) ? target : null;
         this.insertLine = isAutoLayout(this.store.get(target)) ? this.flowInsert(target, w, exclude).line : null;
         return;
       }
+      case 'pencil': {
+        const pts = this.pencil?.pts;
+        const last = pts?.[pts.length - 1];
+        if (pts && last && Math.hypot(w.x - last.x, w.y - last.y) * this.cam.zoom >= 2) {
+          pts.push(w);
+          this.emit();
+        }
+        return;
+      }
       case 'resize': {
+        if (this.tool === 'SCALE') return this.doScale(d, w);
         const unrotated = Math.abs(worldRotation(this.store, d.id)) < 1e-6;
         return this.doResize(d, unrotated ? this.snapPoint(w, [d.id], this.node(d.id).parent!) : w, e);
       }
@@ -2527,7 +2821,7 @@ export class Editor {
         return;
       }
       case 'resizeMulti':
-        return this.doResizeMulti(d, w, e);
+        return this.tool === 'SCALE' ? this.doScaleMulti(d, w) : this.doResizeMulti(d, w, e);
       case 'rotate': {
         let delta = deg(Math.atan2(w.y - d.c.y, w.x - d.c.x)) - d.a0;
         if (e.shift) delta = Math.round((d.items[0].rot + delta) / 15) * 15 - d.items[0].rot;
@@ -2592,6 +2886,8 @@ export class Editor {
     const snapped = d.kind === 'create' ? this.createPoint(d, w) : w;
     this.guides = [];
     if (d.kind === 'pan' || d.kind === 'marquee') return this.emit();
+    if (d.kind === 'pencil') return this.finishPencil();
+    this.scaleRatio = 1;
     if (d.kind === 'connect') {
       const t = this.connecting?.target;
       this.connecting = null;
@@ -2604,6 +2900,7 @@ export class Editor {
     }
     if (d.kind === 'create') {
       this.doCreate(d, snapped, e, true);
+      if (d.id && d.tool === 'SECTION') this.adoptInto(d.id);
       this.store.end();
       if (d.id) {
         this.select([d.id]);
@@ -2614,8 +2911,8 @@ export class Editor {
     }
     if (d.kind === 'move' && d.moved) {
       const ids = d.items.map((i) => i.id);
-      let target = this.frameAt(w, ids);
-      if (!canPlace(this.store, ids, target)) target = this.pageId;
+      let target = this.frameAt(w, ids, this.hasSection(ids));
+      if (!canPlace(this.store, ids, target)) target = this.boardOf(target);
       const oldParents = d.items.map((i) => this.node(i.id).parent!);
       const flow = isAutoLayout(this.store.get(target)) ? this.flowInsert(target, w, ids) : null;
       this.layoutHold.clear();
@@ -2646,7 +2943,7 @@ export class Editor {
   }
 
   doubleClick(e: PointerInfo) {
-    if (this.tool !== 'MOVE' || this.readOnly || this.devMode) return;
+    if (!this.picking || this.readOnly || this.devMode) return;
     const view = this.pathView();
     if (view) {
       const i = view.anchors.findIndex((p) => Math.hypot(p.x - e.sx, p.y - e.sy) < 7);
@@ -2660,7 +2957,7 @@ export class Editor {
     const hn = this.node(hit);
     if (hn.type === 'TEXT' && (sel?.id === hit || this.selectTarget(hit) === hit)) return this.startTextEdit(hit);
     if (hn.type === 'VECTOR' && (sel?.id === hit || this.selectTarget(hit) === hit)) return this.enterPathEdit(hit);
-    if (sel && (isGroupLike(sel) || sel.type === 'FRAME') && this.store.isAncestor(sel.id, hit) && sel.id !== hit) {
+    if (sel && (isGroupLike(sel) || sel.type === 'FRAME' || sel.type === 'SECTION') && this.store.isAncestor(sel.id, hit) && sel.id !== hit) {
       // Enter the container: select its direct child under the pointer.
       let t = hit;
       while (this.node(t).parent !== sel.id) t = this.node(t).parent!;
@@ -2675,11 +2972,13 @@ export class Editor {
     const ps = ap(ip, d.start.x, d.start.y);
     const isLine = d.tool === 'LINE' || d.tool === 'ARROW';
     if (!d.id) {
-      const type: NodeType = d.tool === 'FRAME' ? 'FRAME' : d.tool === 'TEXT' ? 'TEXT' : SHAPE_TYPE[d.tool as ShapeTool];
+      const type: NodeType = d.tool === 'FRAME' || d.tool === 'SECTION' || d.tool === 'SLICE' || d.tool === 'TEXT' ? d.tool : SHAPE_TYPE[d.tool as ShapeTool];
       const siblings = this.node(d.parentId).children.filter((c) => this.node(c).type === type).length;
       const props: Partial<IodNode> = { x: Math.round(ps.x), y: Math.round(ps.y), w: dragged ? 1 : 100, h: isLine ? 0 : dragged ? 1 : 100 };
       if (d.tool === 'ARROW') Object.assign(props, { arrowEnd: true, name: 'Seta' });
       if (type === 'FRAME') props.name = `Frame ${siblings + 1}`;
+      if (type === 'SECTION') props.name = `Seção ${siblings + 1}`;
+      if (type === 'SLICE') props.name = `Fatia ${siblings + 1}`;
       if (type === 'TEXT') Object.assign(props, { text: '', textAutoResize: dragged ? 'HEIGHT' : 'WIDTH_AND_HEIGHT', w: dragged ? 1 : 1, h: 20 });
       const node = makeNode(type, props);
       if (type === 'TEXT') node.name = 'Texto';
@@ -2774,7 +3073,11 @@ export class Editor {
       if (!n.rotation) (p.x = Math.round(p.x)), (p.y = Math.round(p.y));
       const w0 = this.node(d.id).w,
         h0 = this.node(d.id).h;
+      const x0 = this.node(d.id).x,
+        y0 = this.node(d.id).y;
       this.store.update(d.id, { x: p.x, y: p.y, w: nw, h: nh });
+      // Resizing a section doesn't move what is in it.
+      if (n.type === 'SECTION') for (const c of n.children) this.store.update(c, { x: this.node(c).x - (p.x - x0), y: this.node(c).y - (p.y - y0) });
       this.afterManualResize(d.id, w0, h0);
     });
   }
@@ -2830,6 +3133,10 @@ export class Editor {
       return false;
     }
     if (e.shiftKey && !mod && k === 'd') return this.setDevMode(!this.devMode), true;
+    if (mod && !e.shiftKey && !e.altKey && k === 'k') return this.setActionsOpen(true), true;
+    if (!mod && !e.altKey && k === 'y' && !e.shiftKey) return this.setTool('ANNOTATE'), true;
+    if (!mod && !e.altKey && e.shiftKey && k === 'm') return this.setTool('MEASURE'), true;
+    if (!mod && k === 'escape' && (this.tool === 'ANNOTATE' || this.tool === 'MEASURE')) return this.setTool('MOVE'), true;
     if (this.devMode) {
       // Dev Mode only looks: zoom, leave a layer, present.
       if (mod && e.altKey && k === 'enter') return this.present(), true;
@@ -2909,9 +3216,11 @@ export class Editor {
     if (e.shiftKey && k === 'c') return this.toggleComments(), true;
     if (e.shiftKey && k === 'a') return this.addAutoLayout(), true;
     if (e.shiftKey && k === 'l') return this.setTool('ARROW'), true;
+    if (e.shiftKey && k === 's') return this.setTool('SECTION'), true;
+    if (e.shiftKey && k === 'p') return this.setTool('PENCIL'), true;
     if (e.shiftKey && k === 'r') return this.toggleRulers(), true;
     if (e.altKey || e.shiftKey) return false;
-    const tools: Record<string, Tool> = { c: 'COMMENT', v: 'MOVE', h: 'HAND', f: 'FRAME', a: 'FRAME', r: 'RECTANGLE', o: 'ELLIPSE', l: 'LINE', t: 'TEXT', p: 'PEN' };
+    const tools: Record<string, Tool> = { c: 'COMMENT', v: 'MOVE', k: 'SCALE', h: 'HAND', f: 'FRAME', a: 'FRAME', s: 'SLICE', r: 'RECTANGLE', o: 'ELLIPSE', l: 'LINE', t: 'TEXT', p: 'PEN' };
     if (tools[k]) return this.setTool(tools[k]), true;
     return false;
   }
@@ -2955,4 +3264,29 @@ function toFrame(pts: VPoint[], m: M): VPoint[] {
 /** Names shown on comments: trimmed, one line, never empty. */
 export function cleanAuthor(name: string): string {
   return name.replace(/\s+/g, ' ').trim().slice(0, MAX_AUTHOR) || 'Anônimo';
+}
+
+/** Ramer-Douglas-Peucker: drop points closer than `eps` to the line their neighbours make. */
+function simplify(pts: Pt[], eps: number): Pt[] {
+  if (pts.length < 3) return pts;
+  const keep = new Array(pts.length).fill(false);
+  keep[0] = keep[pts.length - 1] = true;
+  const stack: [number, number][] = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop()!;
+    const a = pts[i],
+      b = pts[j];
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    let far = -1,
+      fd = eps;
+    for (let k = i + 1; k < j; k++) {
+      const d = Math.abs((b.x - a.x) * (a.y - pts[k].y) - (a.x - pts[k].x) * (b.y - a.y)) / len;
+      if (d > fd) (fd = d), (far = k);
+    }
+    if (far >= 0) {
+      keep[far] = true;
+      stack.push([i, far], [far, j]);
+    }
+  }
+  return pts.filter((_, i) => keep[i]);
 }

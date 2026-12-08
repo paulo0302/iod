@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Paint, kindLabel } from '../doc/types';
+import { Paint, isBoard, kindLabel } from '../doc/types';
 import { CssWriter, Unit, cssColor } from '../editor/devcode';
 import { isAutoLayout } from '../editor/layout';
 import { styleById } from '../editor/styles';
@@ -98,7 +98,7 @@ export function DevPanel({ onExport }: { onExport: (ids: string[], scale: number
 
   const n = nodes[0];
   const parent = s.get(n.parent);
-  const isScreen = n.type === 'FRAME' && parent?.type === 'PAGE';
+  const isScreen = n.type === 'SECTION' || (n.type === 'FRAME' && isBoard(parent));
   const main = n.componentId ? s.get(n.componentId) : undefined;
   const w = new CssWriter(s, unit);
   const css = w.text(n.id);
@@ -153,8 +153,8 @@ export function DevPanel({ onExport }: { onExport: (ids: string[], scale: number
         <div className="dev-grid">
           {row('Largura', len(n.w), 'w', { note: varName('w') })}
           {row('Altura', len(n.h), 'h', { note: varName('h') })}
-          {parent?.type !== 'PAGE' && row('X', len(n.x), 'x', { note: `em ${parent?.name}` })}
-          {parent?.type !== 'PAGE' && row('Y', len(n.y), 'y')}
+          {!isBoard(parent) && row('X', len(n.x), 'x', { note: `em ${parent?.name}` })}
+          {!isBoard(parent) && row('Y', len(n.y), 'y')}
           {n.rotation ? row('Rotação', `${r2(n.rotation)}°`, 'rot') : null}
           {n.cornerRadius > 0 && (n.type === 'RECTANGLE' || n.type === 'FRAME') ? row('Raio', len(n.cornerRadius), 'radius', { note: varName('cornerRadius') }) : null}
           {n.opacity < 1 ? row('Opacidade', `${Math.round(n.opacity * 100)}%`, 'opacity') : null}

@@ -269,3 +269,26 @@ Editor de design pessoal para desktop (Electron + React + Canvas).
   - contorno sólido ou tracejado, com o tamanho do traço e do espaço.
 - **Por lado:** em retângulos e frames, **Por lado** dá uma espessura a cada lado (topo, direita, base, esquerda).
 - **Grade de layout:** em frames, adicione grades de colunas, linhas ou quadriculadas. Colunas e linhas têm quantidade, alinhamento (esticar, início, centro, fim), largura, espaçamento e margem, além de cor e opacidade. As grades só aparecem durante a edição e não são exportadas. Ctrl+Shift+4 (ou o menu de zoom) mostra e oculta todas.
+
+### Parte B — seções
+
+- **Criar:** ferramenta **Seção** (Shift+S, ou a seta ao lado do Frame na barra inferior). Arraste no canvas: a seção nova recolhe as camadas da página (ou da seção onde foi desenhada) que ficaram inteiras dentro dela. **Envolver em seção**, no mesmo menu, cria uma seção com 40 px de folga ao redor da seleção.
+- **Onde ficam:** só na página ou dentro de outras seções. Não entram em frames, grupos, componentes nem máscaras, e não podem ser agrupadas: ao soltar uma seção sobre um frame, ela fica na seção ou na página por baixo.
+- **No canvas:** o nome aparece numa etiqueta dentro do canto superior esquerdo; clique nela para selecionar ou arraste para mover a seção com tudo o que há dentro. Redimensionar a seção não mexe no conteúdo. Seções não giram e não têm opacidade, mesclagem nem efeitos; têm preenchimento e contorno.
+- **Telas:** frames dentro de seções continuam sendo telas, ou seja, para o protótipo (conexões, fluxos, apresentação, rolagem e áreas clicáveis), para o Dev Mode e para o "Pronto para desenvolvimento". Uma seção inteira também pode ser marcada como pronta.
+
+### Parte C — barra de ferramentas
+
+A barra inferior agrupa as ferramentas. O botão mostra a última ferramenta usada do grupo, e a seta ao lado lista todas com seus atalhos.
+
+- **Mover** (V), **Mão** (H) e **Escala** (K). A Escala redimensiona proporcionalmente a camada e tudo o que está dentro dela: contornos, raios, textos, efeitos, espaçamentos e grades crescem juntos. O lado oposto à alça fica parado.
+- **Frame** (F), **Seção** (Shift+S) e **Fatia** (S). A fatia marca uma área de exportação: não aparece no desenho, só tem um contorno tracejado, e o clique dentro dela seleciona o que está embaixo. Exportada (PNG, JPG ou SVG), ela gera a imagem de tudo o que está na página naquela área.
+- **Formas**, mais **Imagem…**.
+- **Caneta** (P) e **Lápis** (Shift+P). O lápis desenha à mão livre e vira um vetor aberto suavizado, com 2 px de espessura e pontas redondas.
+- **Texto** (T).
+- **Comentário** (C), **Anotação** (Y) e **Medição** (Shift+M). Esses três também funcionam no Dev Mode.
+  - **Anotação:** clique numa camada e escreva a nota. Ela aparece num cartão ao lado da camada; clique no cartão para editar ou remover.
+  - **Medição:** clique numa camada e depois em outra para guardar a distância entre elas, em rosa. No modo Medição, clique no número para apagar a medição.
+  - O menu do grupo mostra e oculta comentários, anotações e medições.
+- **Ações** (Ctrl+K): uma busca com todas as ferramentas e comandos. Inclui seleção, organização, visualização, modos, arquivo e plugins. A busca ignora acentos; use as setas e Enter para escolher.
+- **Modo:** Design, Protótipo (Shift+E) ou Dev Mode (Shift+D). No Dev Mode a barra mostra só navegação, anotações e medições.

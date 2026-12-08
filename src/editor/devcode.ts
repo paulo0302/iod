@@ -1,7 +1,7 @@
 // Dev Mode: a layer described as CSS. Each line keeps the value it shows and,
 // where the design ties it to one, the variable or style behind it.
 import { DocStore } from '../doc/store';
-import { BLEND_CSS, Effect, FONT_STACK, IodNode, Paint } from '../doc/types';
+import { BLEND_CSS, isBoard, Effect, FONT_STACK, IodNode, Paint } from '../doc/types';
 import { radialRadius } from '../render/paint';
 import { isAutoLayout } from './layout';
 import { styleById } from './styles';
@@ -118,7 +118,7 @@ export class CssWriter {
       if (fill('V')) !mainH ? add('flex', '1 0 0') : add('align-self', 'stretch');
       else add('height', this.bound(n, 'h', this.len(n.h)), n.sizingV === 'HUG' ? 'abraça o conteúdo' : undefined);
     }
-    if (parent && parent.type !== 'PAGE' && !inFlow) {
+    if (parent && !isBoard(parent) && !inFlow) {
       add('position', 'absolute');
       add('left', this.len(n.x));
       add('top', this.len(n.y));

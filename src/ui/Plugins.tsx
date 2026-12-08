@@ -262,6 +262,7 @@ export function usePlugins(editor: Editor, say: (m: string) => void) {
   return {
     element,
     openManager: () => setManagerOpen(true),
+    run: start,
     runLast: () => {
       const p = pluginStore.last();
       if (p) start(p);

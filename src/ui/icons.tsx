@@ -9,6 +9,14 @@ const S = ({ children, size = 16 }: { children: React.ReactNode; size?: number }
 
 export const Icon = {
   move: () => <S><path d="M3 2.5 12 7l-4 1.2L6 12.5z" /></S>,
+  scale: () => <S><rect x="2.5" y="6.5" width="7" height="7" rx="1" /><path d="M8 2.5h5.5V8M13.5 2.5 8.5 7.5" /></S>,
+  slice: () => <S><path d="M3 13 13 3M5 2.5v8.5h8.5" /></S>,
+  pencil: () => <S><path d="M10.5 2.5 13.5 5.5 6 13H3v-3z" /><path d="M9 4l3 3" /></S>,
+  annotate: () => <S><path d="M3 3h10v7H8.5L5 13v-3H3z" /><path d="M5.5 5.5h5M5.5 7.7h3" /></S>,
+  measure: () => <S><path d="M2.5 5v6M13.5 5v6M2.5 8h11" /><path d="M5 6.5 2.5 8 5 9.5M11 6.5 13.5 8 11 9.5" /></S>,
+  actions: () => <S><path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.8 1.8M10.2 10.2 12 12M12 4l-1.8 1.8M5.8 10.2 4 12" /></S>,
+  design: () => <S><path d="M3 13l1.2-3.6L10.6 3a1.4 1.4 0 0 1 2 2L6.2 11.4z" /></S>,
+  proto: () => <S><circle cx="4" cy="4" r="1.5" /><path d="M5.5 4H10a2.5 2.5 0 0 1 0 5H6a2.5 2.5 0 0 0 0 5h6" /><path d="m10.5 12 1.8 2-1.8 2" /></S>,
   hand: () => <S><path d="M5.5 8V3.6a1 1 0 0 1 2 0V7m0-4.2a1 1 0 0 1 2 0V7m0-3a1 1 0 0 1 2 0v5.5c0 2.6-1.6 4.5-4.2 4.5-2 0-3-1-4-2.6L2 9.6a1 1 0 0 1 1.7-1L5.5 10" /></S>,
   frame: () => <S><path d="M5 2v12M11 2v12M2 5h12M2 11h12" /></S>,
   rect: () => <S><rect x="2.5" y="3.5" width="11" height="9" rx="1" /></S>,
@@ -18,6 +26,7 @@ export const Icon = {
   polygon: () => <S><path d="M8 2.5 14 13H2z" /></S>,
   star: () => <S><path d="m8 2 1.8 3.8 4.2.6-3 2.9.7 4.1L8 11.5l-3.7 1.9.7-4.1-3-2.9 4.2-.6z" /></S>,
   text: () => <S><path d="M3 4V3h10v1M8 3v10M6 13h4" /></S>,
+  section: () => <S><rect x="2.5" y="4.5" width="11" height="9" rx="1" /><path d="M2.5 2.5h5" /></S>,
   mask: () => <S><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" /><circle cx="8" cy="8" r="3" fill="currentColor" /></S>,
   grid: () => <S><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M6.2 2.5v11M9.8 2.5v11" /></S>,
   group: () => <S><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" strokeDasharray="2 2" /></S>,
@@ -72,6 +81,10 @@ export function TypeIcon({ type }: { type: NodeType }) {
   switch (type) {
     case 'FRAME':
       return <Icon.frame />;
+    case 'SECTION':
+      return <Icon.section />;
+    case 'SLICE':
+      return <Icon.slice />;
     case 'GROUP':
       return <Icon.group />;
     case 'ELLIPSE':

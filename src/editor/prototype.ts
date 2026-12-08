@@ -1,8 +1,9 @@
 // Prototype connections. Each layer can carry interactions (a trigger and an
 // action); actions that go somewhere point at a screen, a frame placed
 // directly on the page. Pages list flows, each starting at a screen.
+import { worldMatrix } from '../doc/geom';
 import { DocStore } from '../doc/store';
-import { ActionType, Direction, Easing, Interaction, IodNode, OverlayPosition, TransitionType, TriggerType } from '../doc/types';
+import { ActionType, Direction, Easing, Interaction, IodNode, isBoard, OverlayPosition, TransitionType, TriggerType } from '../doc/types';
 
 export const TRIGGER_NAME: Record<TriggerType, string> = { CLICK: 'Ao clicar', HOVER: 'Ao passar o mouse', PRESS: 'Ao pressionar', DELAY: 'Após atraso' };
 export const ACTION_NAME: Record<ActionType, string> = {
@@ -32,9 +33,29 @@ export const toScreen = (a: ActionType) => a === 'NAVIGATE' || a === 'OVERLAY';
 export const hasDirection = (t: TransitionType) => t !== 'INSTANT' && t !== 'DISSOLVE' && t !== 'SMART';
 export const animated = (t: TransitionType) => t !== 'INSTANT';
 
-/** Frames placed directly on a page: the screens of a prototype. */
-export const screensOf = (store: DocStore, pageId: string): IodNode[] =>
-  (store.get(pageId)?.children ?? []).map((c) => store.get(c)!).filter((n) => n && n.type === 'FRAME' && n.visible);
+/** Whether a layer is a screen: a frame directly on the page or in a section. */
+export const isScreen = (store: DocStore, n: IodNode | undefined): n is IodNode => !!n && n.type === 'FRAME' && isBoard(store.get(n.parent));
+
+/** Where a screen's top-left corner is on the page (screens in sections are placed relative to them). */
+export function screenOrigin(store: DocStore, id: string): { x: number; y: number } {
+  const m = worldMatrix(store, id);
+  return { x: m[4], y: m[5] };
+}
+
+/** The visible screens of a page, sections included, in layer order. */
+export function screensOf(store: DocStore, pageId: string): IodNode[] {
+  const out: IodNode[] = [];
+  const walk = (id: string) => {
+    for (const c of store.get(id)?.children ?? []) {
+      const n = store.get(c);
+      if (!n || !n.visible) continue;
+      if (n.type === 'FRAME') out.push(n);
+      else if (n.type === 'SECTION') walk(c);
+    }
+  };
+  walk(pageId);
+  return out;
+}
 
 /** The page a layer is on. */
 export function pageOf(store: DocStore, id: string): IodNode | undefined {
@@ -46,7 +67,7 @@ export function pageOf(store: DocStore, id: string): IodNode | undefined {
 export function screenOf(store: DocStore, id: string): IodNode | undefined {
   for (let cur = store.get(id); cur; cur = store.get(cur.parent)) {
     const p = store.get(cur.parent);
-    if (p?.type === 'PAGE') return cur.type === 'FRAME' ? cur : undefined;
+    if (isBoard(p)) return cur.type === 'FRAME' ? cur : undefined;
   }
   return undefined;
 }
@@ -55,7 +76,7 @@ export function screenOf(store: DocStore, id: string): IodNode | undefined {
 export function destValid(store: DocStore, sourceId: string, it: Interaction): boolean {
   const d = store.get(it.dest);
   if (!d) return false;
-  if (toScreen(it.action)) return d.type === 'FRAME' && d.parent === pageOf(store, sourceId)?.id;
+  if (toScreen(it.action)) return isScreen(store, d) && pageOf(store, d.id)?.id === pageOf(store, sourceId)?.id;
   if (it.action === 'SCROLL') return !!screenOf(store, sourceId) && screenOf(store, it.dest)?.id === screenOf(store, sourceId)?.id && d.id !== screenOf(store, sourceId)?.id;
   return false;
 }

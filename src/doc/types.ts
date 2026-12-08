@@ -6,6 +6,8 @@ export type NodeType =
   | 'DOCUMENT'
   | 'PAGE'
   | 'FRAME'
+  | 'SECTION'
+  | 'SLICE'
   | 'GROUP'
   | 'RECTANGLE'
   | 'ELLIPSE'
@@ -317,9 +319,22 @@ export interface IodNode {
   flows: Flow[];
   /** PAGE: comment threads pinned on the page. */
   comments: CommentThread[];
-  /** FRAME on a page: marked ready for development. */
+  /** FRAME on a board, or SECTION: marked ready for development. */
   devReady: boolean;
+  /** A note for developers pinned to this layer ('' when none). */
+  annotation: string;
+  /** PAGE: distances kept between pairs of layers. */
+  measures: Measure[];
 }
+
+/** A distance kept on the page between two layers (or a layer and what contains it). */
+export interface Measure {
+  id: string;
+  a: string;
+  b: string;
+}
+export const MAX_ANNOTATION = 2000;
+export const MAX_MEASURES = 500;
 
 export type TriggerType = 'CLICK' | 'HOVER' | 'PRESS' | 'DELAY';
 export type ActionType = 'NAVIGATE' | 'BACK' | 'OVERLAY' | 'CLOSE' | 'SCROLL' | 'URL';
@@ -522,7 +537,12 @@ export interface IodDocument {
   images: Record<string, string>;
 }
 
-export const CONTAINER_TYPES: NodeType[] = ['DOCUMENT', 'PAGE', 'FRAME', 'GROUP', 'BOOLEAN'];
+export const CONTAINER_TYPES: NodeType[] = ['DOCUMENT', 'PAGE', 'SECTION', 'FRAME', 'GROUP', 'BOOLEAN'];
+/**
+ * Where screens live: the page, or a section on it (sections organise the
+ * page and may nest). Frames directly on a board are a prototype's screens.
+ */
+export const isBoard = (n: IodNode | undefined | null) => !!n && (n.type === 'PAGE' || n.type === 'SECTION');
 /** Groups and booleans: their box follows their children and scales them. */
 export const isGroupLike = (n: IodNode | undefined) => !!n && (n.type === 'GROUP' || n.type === 'BOOLEAN');
 export const isContainer = (n: IodNode) => CONTAINER_TYPES.includes(n.type);
@@ -532,6 +552,8 @@ export const TYPE_LABEL: Record<NodeType, string> = {
   DOCUMENT: 'Documento',
   PAGE: 'Página',
   FRAME: 'Frame',
+  SECTION: 'Seção',
+  SLICE: 'Fatia',
   GROUP: 'Grupo',
   RECTANGLE: 'Retângulo',
   ELLIPSE: 'Elipse',
@@ -673,8 +695,11 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     flows: [],
     comments: [],
     devReady: false,
+    annotation: '',
+    measures: [],
   };
   if (type === 'FRAME') Object.assign(base, { fills: [solid('#ffffff')], clipsContent: true });
+  if (type === 'SECTION') Object.assign(base, { fills: [solid('#ffffff')], strokes: [solid('#000000', 0.1)], strokeAlign: 'INSIDE' });
   if (['RECTANGLE', 'ELLIPSE', 'POLYGON', 'STAR'].includes(type)) base.fills = [solid('#d9d9d9')];
   if (type === 'LINE') Object.assign(base, { h: 0, strokes: [solid('#000000')], strokeAlign: 'CENTER' });
   if (type === 'TEXT') base.fills = [solid('#000000')];
@@ -902,7 +927,15 @@ export function parseDocument(raw: unknown): IodDocument {
       varModes: idMap(n.varModes),
       interactions: Array.isArray(n.interactions) && !['DOCUMENT', 'PAGE'].includes(n.type) ? n.interactions.map(parseInteraction).filter((x): x is Interaction => !!x).slice(0, 50) : [],
       flows: n.type === 'PAGE' && Array.isArray(n.flows) ? n.flows.map(parseFlow).filter((x): x is Flow => !!x).slice(0, 100) : [],
-      devReady: n.type === 'FRAME' && n.devReady === true,
+      devReady: (n.type === 'FRAME' || n.type === 'SECTION') && n.devReady === true,
+      annotation: typeof n.annotation === 'string' && n.type !== 'DOCUMENT' && n.type !== 'PAGE' ? n.annotation.slice(0, MAX_ANNOTATION) : '',
+      measures:
+        n.type === 'PAGE' && Array.isArray(n.measures)
+          ? n.measures
+              .filter((m) => m && typeof m.id === 'string' && typeof m.a === 'string' && typeof m.b === 'string')
+              .map((m) => ({ id: m.id.slice(0, 64), a: m.a.slice(0, 64), b: m.b.slice(0, 64) }))
+              .slice(0, MAX_MEASURES)
+          : [],
       comments: n.type === 'PAGE' && Array.isArray(n.comments) ? n.comments.map(parseThread).filter((x): x is CommentThread => !!x).slice(0, MAX_THREADS) : [],
     };
   }

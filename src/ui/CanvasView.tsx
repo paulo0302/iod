@@ -18,6 +18,10 @@ const GUIDE = '#f43f5e';
 /** Prototype connections and flow starts. */
 const PROTO = '#3b82f6';
 const READY = '#16a34a';
+/** Kept measurements. */
+const MEASURE = '#d946ef';
+/** Screen boxes of the kept measurements' labels, for removing one with a click. */
+const measureHits: { id: string; x: number; y: number; w: number; h: number }[] = [];
 const LABEL_FONT = "500 11px Inter, 'Segoe UI', sans-serif";
 const RULER = 20;
 
@@ -329,25 +333,34 @@ function drawPrototype(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
   }
 }
 
-/** Dev Mode: the gaps between the selected layer and the one under the pointer. */
+/** Measurements: the live one (Dev Mode, or the measure tool) and the kept ones. */
 function drawMeasurements(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
-  const lines = ed.measurements();
-  if (!lines.length) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  measureHits.length = 0;
+  if (ed.showAnnotations) for (const m of ed.savedMeasures()) drawMeasureLines(ctx, ed, m.lines, MEASURE, m.id);
+  const from = ed.tool === 'MEASURE' ? ed.measureFrom : ed.devMode ? ed.selection[0] : null;
+  const to = ed.hover;
+  if (!from || !to || from === to || !ed.store.get(from) || !ed.store.get(to) || (ed.devMode && ed.tool !== 'MEASURE' && ed.selection.length !== 1)) return;
+  const lines = ed.measureBetween(from, to);
+  if (!lines.length) return;
   // The hovered layer's box, dashed.
-  const hb = worldBounds(ed.store, ed.hover!);
+  const hb = worldBounds(ed.store, to);
   const p0 = ed.toScreen({ x: hb.x, y: hb.y });
   ctx.save();
   ctx.strokeStyle = GUIDE;
   ctx.setLineDash([4, 3]);
   ctx.strokeRect(p0.x + 0.5, p0.y + 0.5, hb.w * ed.cam.zoom, hb.h * ed.cam.zoom);
   ctx.restore();
+  drawMeasureLines(ctx, ed, lines, GUIDE, null);
+}
+
+function drawMeasureLines(ctx: CanvasRenderingContext2D, ed: Editor, lines: { a: Pt; b: Pt; d: number }[], color: string, savedId: string | null) {
   ctx.font = LABEL_FONT;
   ctx.textBaseline = 'middle';
   for (const l of lines) {
     const a = ed.toScreen(l.a),
       b = ed.toScreen(l.b);
-    ctx.strokeStyle = GUIDE;
+    ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
@@ -370,13 +383,58 @@ function drawMeasurements(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number
       my = (a.y + b.y) / 2;
     const bx = vert ? mx + 6 : mx - tw / 2,
       by = vert ? my - 8 : my + 6;
-    ctx.fillStyle = GUIDE;
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.roundRect(bx, by, tw, 16, 3);
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.fillText(t, bx + 4, by + 8.5);
+    if (savedId) measureHits.push({ id: savedId, x: bx, y: by, w: tw, h: 16 });
   }
+}
+
+/** Slices: a dashed outline, since they draw nothing themselves. */
+function drawSlices(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.save();
+  ctx.strokeStyle = '#8c8c8c';
+  ctx.setLineDash([4, 3]);
+  ctx.lineWidth = 1;
+  const walk = (id: string) => {
+    for (const c of ed.store.get(id)?.children ?? []) {
+      const n = ed.store.get(c)!;
+      if (!n.visible) continue;
+      if (n.type === 'SLICE') {
+        const m = worldMatrix(ed.store, c);
+        const q = [ap(m, 0, 0), ap(m, n.w, 0), ap(m, n.w, n.h), ap(m, 0, n.h)].map((p) => ed.toScreen(p));
+        ctx.beginPath();
+        q.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.closePath();
+        ctx.stroke();
+      } else walk(c);
+    }
+  };
+  walk(ed.pageId);
+  ctx.restore();
+}
+
+/** The pencil stroke being drawn. */
+function drawPencil(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
+  const pts = ed.pencil?.pts;
+  if (!pts || pts.length < 2) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.save();
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 2 * ed.cam.zoom;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  pts.forEach((p, i) => {
+    const q = ed.toScreen(p);
+    if (i) ctx.lineTo(q.x, q.y);
+    else ctx.moveTo(q.x, q.y);
+  });
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** Layout grids of the visible frames on the page, over their content and clipped to them. */
@@ -455,14 +513,51 @@ function draw(canvas: HTMLCanvasElement, ed: Editor, labels: Label[]) {
     else ctx.stroke(shapePath(n));
   };
 
-  // Frame name labels for frames directly on the page.
+  // Name labels: screens (frames on the page or in a section) above their
+  // corner, sections as a tag inside theirs. Screen labels win a click.
   labels.length = 0;
+  const sectionLabels: Label[] = [];
+  const screens: string[] = [];
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.font = LABEL_FONT;
+  const walkBoard = (boardId: string) => {
+    for (const id of store.get(boardId)!.children) {
+      const n = store.get(id)!;
+      if (!n.visible) continue;
+      if (n.type === 'FRAME') screens.push(id);
+      if (n.type !== 'SECTION') continue;
+      const p = ed.toScreen(ap(worldMatrix(store, id), 0, 0));
+      const maxW = n.w * cam.zoom - 16;
+      if (maxW > 24) {
+        let text = n.name;
+        while (text.length > 1 && ctx.measureText(text).width > maxW - 16) text = text.slice(0, -2) + '…';
+        const tw = ctx.measureText(text).width + 16;
+        const selected = ed.selection.includes(id);
+        ctx.fillStyle = selected ? ACCENT : ed.hover === id ? '#d4d7dc' : '#e4e6ea';
+        ctx.beginPath();
+        ctx.roundRect(p.x + 8, p.y + 8, tw, 20, 5);
+        ctx.fill();
+        ctx.fillStyle = selected ? '#fff' : '#2b2f36';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, p.x + 16, p.y + 18.5);
+        sectionLabels.push({ id, x: p.x + 8, y: p.y + 8, w: tw, h: 20 });
+        if (n.devReady && tw + 70 < maxW) {
+          const bx = p.x + 8 + tw + 6;
+          ctx.fillStyle = READY;
+          ctx.beginPath();
+          ctx.roundRect(bx, p.y + 10, 52, 16, 3);
+          ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.fillText('✓ Pronto', bx + 5, p.y + 18.5);
+        }
+      }
+      walkBoard(id);
+    }
+  };
+  walkBoard(page.id);
   ctx.textBaseline = 'bottom';
-  for (const id of page.children) {
+  for (const id of screens) {
     const n = store.get(id)!;
-    if (n.type !== 'FRAME' || !n.visible) continue;
     const p = ed.toScreen(ap(worldMatrix(store, id), 0, 0));
     const maxW = Math.max(20, n.w * cam.zoom);
     const comp = n.isComponent || n.isComponentSet || isSealed(n);
@@ -498,6 +593,7 @@ function draw(canvas: HTMLCanvasElement, ed: Editor, labels: Label[]) {
       ctx.fillText('✓ Pronto', bx + 5, p.y - 4);
     }
   }
+  labels.push(...sectionLabels);
 
   if (ed.dropTarget && ed.dropTarget !== page.id) outline(ed.dropTarget, ACCENT, 2);
   if (ed.hover && !ed.selection.includes(ed.hover) && !ed.dragging) outline(ed.hover, tint(ed.hover), 1.5);
@@ -559,7 +655,9 @@ function draw(canvas: HTMLCanvasElement, ed: Editor, labels: Label[]) {
     ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h);
   }
   if (ed.protoMode) drawPrototype(ctx, ed, dpr);
-  if (ed.devMode) drawMeasurements(ctx, ed, dpr);
+  if (!ed.devMode) drawSlices(ctx, ed, dpr);
+  drawMeasurements(ctx, ed, dpr);
+  drawPencil(ctx, ed, dpr);
   drawToolOverlays(ctx, ed, dpr);
   if (ed.rulers) drawRulers(ctx, ed, dpr);
 }
@@ -633,7 +731,11 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
     const el = canvas.current!;
     el.setPointerCapture(e.pointerId);
     const p = info(e, el);
-    if (ed.tool === 'MOVE' && e.button === 0 && !ed.spaceDown && !ed.overlayHit(p.sx, p.sy)) {
+    if (ed.tool === 'MEASURE' && e.button === 0) {
+      const hit = measureHits.find((h) => p.sx >= h.x && p.sx <= h.x + h.w && p.sy >= h.y && p.sy <= h.y + h.h);
+      if (hit) return ed.removeMeasure(hit.id);
+    }
+    if (ed.picking && e.button === 0 && !ed.spaceDown && !ed.overlayHit(p.sx, p.sy)) {
       const label = labels.current.find((l) => p.sx >= l.x && p.sx <= l.x + l.w && p.sy >= l.y && p.sy <= l.y + l.h);
       if (label) return ed.devMode ? ed.select([label.id]) : ed.startMove(label.id, p);
     }
@@ -644,7 +746,7 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
     const p = info(e, el);
     ed.pointerMove(p);
     if (!ed.dragging) {
-      const label = ed.tool === 'MOVE' && labels.current.find((l) => p.sx >= l.x && p.sx <= l.x + l.w && p.sy >= l.y && p.sy <= l.y + l.h);
+      const label = ed.picking && labels.current.find((l) => p.sx >= l.x && p.sx <= l.x + l.w && p.sy >= l.y && p.sy <= l.y + l.h);
       if (label && ed.hover !== label.id) {
         ed.hover = label.id;
         ed.emit();

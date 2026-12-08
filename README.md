@@ -399,3 +399,21 @@ A barra inferior agrupa as ferramentas. O botão mostra a última ferramenta usa
   - Na seção "Rolagem" do painel Protótipo, camadas de uma tela (ou de um frame que rola) podem ficar **fixas** ou **grudar no topo**.
   - "Rolar até" rola o frame que contém a camada, ou a tela.
 - **Correção:** trocar a variante de uma instância (também no modo Design) preserva as interações definidas nela.
+
+## Etapa 11 — bibliotecas
+
+- **Publicar:** no painel Ativos, o botão Bibliotecas abre a janela de bibliotecas. Em "Este arquivo", publique os componentes, os conjuntos de variantes, os estilos e as variáveis do arquivo, com uma descrição opcional.
+  - Nomes que começam com "." ou "_" ficam privados: não aparecem para quem usa a biblioteca, mas vão junto quando um componente publicado depende deles.
+  - Depois de editar, a janela lista o que mudou (novo, alterado, removido). "Publicar alterações" gera uma nova versão.
+  - "Despublicar" tira a biblioteca da lista. Os arquivos que já a usam mantêm as cópias que têm.
+  - As bibliotecas ficam no espaço de trabalho local (na pasta `libraries` do aplicativo de desktop). Nada vai para a nuvem.
+- **Usar:** em "Disponíveis", "Usar" ativa uma biblioteca no arquivo.
+  - Os estilos e as variáveis dela aparecem nos seletores, agrupados pelo nome da biblioteca. Eles são só leitura: para mudá-los, edite o arquivo da biblioteca e publique de novo.
+  - Os componentes aparecem no painel Ativos, numa seção por biblioteca. Clique ou arraste para o canvas. O arquivo copia o componente e o que ele usa (componentes, estilos e variáveis) só no primeiro uso.
+  - A busca do painel Ativos filtra os componentes do arquivo e os das bibliotecas.
+- **Atualizações:**
+  - Quando uma biblioteca usada tem versão nova, a aba Ativos ganha um ponto, e o painel mostra um aviso com "Revisar".
+  - A janela lista o que muda. "Aceitar atualização" troca as cópias de uma vez (um único passo de desfazer), e as instâncias mantêm os overrides.
+- **Trocar biblioteca:** troca os componentes, os estilos e as variáveis de uma biblioteca pelos de mesmo nome de outra. Componentes casam por conjunto e variante; estilos, por tipo e nome; variáveis, por coleção, nome e tipo, e os modos, por nome. Os usos sem correspondente continuam na biblioteca antiga, e a janela diz quantos são.
+- **Remover:** só funciona quando nada do arquivo usa a biblioteca. Se algo usa, a janela diz quantas instâncias, camadas com estilos e usos de variáveis dependem dela.
+- Uma biblioteca despublicada continua no arquivo com as cópias já feitas, marcada "(não publicada)" no painel Ativos.

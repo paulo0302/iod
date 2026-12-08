@@ -11,7 +11,7 @@ import { ActionsPalette } from './Actions';
 import { AnnotationLayer } from './Annotations';
 import { CanvasView } from './CanvasView';
 import { CommentLayer } from './Comments';
-import { EditorContext, useEditor } from './hooks';
+import { EditorContext, SessionContext, useEditor } from './hooks';
 import { LeftPanel } from './LeftPanel';
 import { PlayerView } from './Player';
 import { usePlugins } from './Plugins';
@@ -233,6 +233,7 @@ export function DocumentView(props: {
   }, [run]);
 
   return (
+    <SessionContext.Provider value={session}>
     <EditorContext.Provider value={editor}>
       <div className="app">
         <TopBar
@@ -304,5 +305,6 @@ export function DocumentView(props: {
       </EditorContext.Provider>
       <PlayerHost />
     </EditorContext.Provider>
+    </SessionContext.Provider>
   );
 }

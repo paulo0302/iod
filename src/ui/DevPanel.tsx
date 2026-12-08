@@ -140,7 +140,7 @@ export function DevPanel({ onExport }: { onExport: (ids: string[], scale: number
       )}
       {main && (
         <Section title="Componente">
-          <button className="dev-row" onClick={() => ed.select([main.id])} title="Selecionar o componente principal">
+          <button className="dev-row" disabled={!ed.pageOf(main.id)} onClick={() => ed.select([main.id])} title={ed.pageOf(main.id) ? 'Selecionar o componente principal' : 'Componente de uma biblioteca'}>
             <span className="muted">Instância de</span>
             <span className="dev-val">
               <Icon.component />

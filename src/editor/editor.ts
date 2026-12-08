@@ -1316,7 +1316,8 @@ export class Editor {
       if (n.isComponent) out.push(n);
       else n.children.forEach(walk);
     };
-    walk(this.store.doc.root);
+    // The file's own: copies taken from libraries live outside the pages.
+    this.pages().forEach(walk);
     return out;
   }
 
@@ -1361,7 +1362,8 @@ export class Editor {
       } else if (n.isComponent) out.push({ id, name: n.name, place: id });
       else n.children.forEach(walk);
     };
-    walk(this.store.doc.root);
+    // The file's own: copies taken from libraries live outside the pages.
+    this.pages().forEach(walk);
     return out;
   }
 
@@ -1501,7 +1503,7 @@ export class Editor {
   createStyleFromSelection(slot: StyleSlot, name: string) {
     const n = this.selectedNodes().find((x) => slotApplies(x, slot));
     if (!n) return;
-    const st: Style = { id: newId(), name: name.trim() || 'Estilo', type: SLOT_TYPE[slot], paints: [], font: { ...DEFAULT_TEXT_FONT }, effects: [] };
+    const st: Style = { id: newId(), name: name.trim() || 'Estilo', type: SLOT_TYPE[slot], paints: [], font: { ...DEFAULT_TEXT_FONT }, effects: [], lib: '' };
     if (slot === 'fill') st.paints = structuredClone(n.fills);
     else if (slot === 'stroke') st.paints = structuredClone(n.strokes);
     else if (slot === 'text') st.font = fontOf(n);
@@ -1514,7 +1516,7 @@ export class Editor {
 
   /** A new style with default values (from the local styles list). Returns its id. */
   addStyle(type: StyleType): string {
-    const count = this.styles(type).length + 1;
+    const count = this.styles(type).filter((x) => !x.lib).length + 1;
     const base = type === 'PAINT' ? 'Cor' : type === 'TEXT' ? 'Texto' : 'Efeito';
     const st: Style = {
       id: newId(),
@@ -1523,6 +1525,7 @@ export class Editor {
       paints: type === 'PAINT' ? [solid('#d9d9d9')] : [],
       font: { ...DEFAULT_TEXT_FONT },
       effects: type === 'EFFECT' ? [defaultEffect('DROP_SHADOW')] : [],
+      lib: '',
     };
     this.setStyles((l) => [...l, st]);
     return st.id;
@@ -1548,14 +1551,14 @@ export class Editor {
     if (ids.length) this.store.transact(() => ids.forEach((id) => this.store.update(id, { [SLOT_KEY[slot]]: '' })));
   }
 
-  /** Change a style; every layer that follows it changes too. */
-  updateStyle(id: string, patch: Partial<Omit<Style, 'id' | 'type'>>, mergeKey?: string) {
-    this.setStyles((l) => l.map((s) => (s.id === id ? { ...s, ...patch } : s)), mergeKey);
+  /** Change a style; every layer that follows it changes too. Library styles change only in their library. */
+  updateStyle(id: string, patch: Partial<Omit<Style, 'id' | 'type' | 'lib'>>, mergeKey?: string) {
+    this.setStyles((l) => l.map((s) => (s.id === id && !s.lib ? { ...s, ...patch } : s)), mergeKey);
   }
 
   /** Delete a style; layers that used it keep its values. */
   deleteStyle(id: string) {
-    this.setStyles((l) => l.filter((s) => s.id !== id));
+    this.setStyles((l) => l.filter((s) => s.id !== id || !!s.lib));
   }
 
   // ---- Dev Mode ---------------------------------------------------------
@@ -1918,10 +1921,11 @@ export class Editor {
     this.store.transact(() => this.store.update(root, { variables: fn(structuredClone(collectionsOf(this.store))) }), mergeKey);
   }
 
+  // Collections copied from a library change only in their library.
   private editCollection(colId: string, fn: (c: VarCollection) => void, mergeKey?: string) {
     this.setVars((l) => {
       const c = l.find((x) => x.id === colId);
-      if (c) fn(c);
+      if (c && !c.lib) fn(c);
       return l;
     }, mergeKey);
   }
@@ -1930,7 +1934,7 @@ export class Editor {
     this.setVars((l) => {
       for (const c of l) {
         const v = c.variables.find((x) => x.id === varId);
-        if (v) fn(v);
+        if (v && !c.lib) fn(v);
       }
       return l;
     }, mergeKey);
@@ -1939,8 +1943,8 @@ export class Editor {
   /** A new collection with one mode. Returns its id. */
   addCollection(): string {
     const id = newId();
-    const name = `Coleção ${this.variables().length + 1}`;
-    this.setVars((l) => [...l, { id, name, modes: [{ id: newId(), name: 'Modo 1' }], variables: [] }]);
+    const name = `Coleção ${this.variables().filter((c) => !c.lib).length + 1}`;
+    this.setVars((l) => [...l, { id, name, modes: [{ id: newId(), name: 'Modo 1' }], variables: [], lib: '' }]);
     return id;
   }
 
@@ -1950,6 +1954,7 @@ export class Editor {
 
   /** Delete a collection; layers bound to its variables keep their values. */
   deleteCollection(colId: string) {
+    if (this.variables().find((c) => c.id === colId)?.lib) return;
     const gone = new Set(this.variables().find((c) => c.id === colId)?.variables.map((v) => v.id));
     this.setVars((l) => this.inlineAliases(l.filter((c) => c.id !== colId), gone));
   }
@@ -1994,6 +1999,7 @@ export class Editor {
 
   /** Delete a variable; bound layers keep their values and aliases to it take its value. */
   deleteVariable(varId: string) {
+    if (findVar(this.store, varId)?.col.lib) return;
     this.setVars((l) => this.inlineAliases(l.map((c) => ({ ...c, variables: c.variables.filter((v) => v.id !== varId) })), new Set([varId])));
   }
 

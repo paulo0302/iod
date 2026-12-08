@@ -1,5 +1,6 @@
 // Local workspace storage for the IOD renderer: recent files, autosaved
-// drafts and version history, all under the app's data folder.
+// drafts, version history and published libraries, all under the app's
+// data folder.
 // The renderer names documents only by key; it never chooses where these
 // files live, and it can read a user file only if that path was picked in
 // a dialog or is already one of its recent files.
@@ -10,9 +11,12 @@ const KEY = /^[A-Za-z0-9-]{1,80}$/;
 const THUMB = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
 const MAX_AUTO_VERSIONS = 100;
 const MAX_THUMB = 400_000;
+/** A published library is a whole document; same bound as a file the app writes. */
+const MAX_LIBRARY = 200_000_000;
 
 function register(ipcMain, { root, approvedPaths }) {
-  const dirs = { drafts: path.join(root, 'drafts'), history: path.join(root, 'history') };
+  const dirs = { drafts: path.join(root, 'drafts'), history: path.join(root, 'history'), libraries: path.join(root, 'libraries') };
+  const librariesFile = path.join(dirs.libraries, 'index.json');
   const recentsFile = path.join(root, 'recents.json');
   const ready = Promise.all(Object.values(dirs).map((d) => fs.mkdir(d, { recursive: true })));
 
@@ -139,6 +143,41 @@ function register(ipcMain, { root, approvedPaths }) {
       list = list.filter((v) => v.id !== old.id);
     }
     await writeAtomic(indexFile, JSON.stringify(list));
+  });
+
+  async function libraries() {
+    await ready;
+    const list = await readJson(librariesFile, []);
+    return Array.isArray(list) ? list.sort((a, b) => String(a.name).localeCompare(String(b.name))) : [];
+  }
+  const count = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+
+  ipcMain.handle('ws:libraries', () => libraries());
+  ipcMain.handle('ws:read-library', async (_e, k) => {
+    await ready;
+    return readText(path.join(dirs.libraries, `${key(k)}.iodlib`));
+  });
+  ipcMain.handle('ws:publish-library', async (_e, meta, content) => {
+    const text = String(content);
+    if (text.length > MAX_LIBRARY) throw new Error('Biblioteca grande demais.');
+    const m = {
+      key: key(meta?.key),
+      name: typeof meta?.name === 'string' && meta.name.trim() ? meta.name.slice(0, 200) : 'Sem título',
+      version: key(meta?.version),
+      at: Number.isFinite(meta?.at) ? meta.at : Date.now(),
+      description: typeof meta?.description === 'string' ? meta.description.slice(0, 2000) : '',
+      components: count(meta?.components),
+      styles: count(meta?.styles),
+      variables: count(meta?.variables),
+    };
+    await writeAtomic(path.join(dirs.libraries, `${m.key}.iodlib`), text);
+    const list = await libraries();
+    await writeAtomic(librariesFile, JSON.stringify([m, ...list.filter((x) => x.key !== m.key)]));
+  });
+  ipcMain.handle('ws:unpublish-library', async (_e, k) => {
+    const list = await libraries();
+    await writeAtomic(librariesFile, JSON.stringify(list.filter((x) => x.key !== key(k))));
+    await fs.rm(path.join(dirs.libraries, `${k}.iodlib`), { force: true });
   });
 }
 

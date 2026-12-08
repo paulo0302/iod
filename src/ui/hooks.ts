@@ -1,7 +1,21 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { Editor } from '../editor/editor';
+import { libraries } from '../libraries';
+import { DocSession } from '../session';
 
 export const EditorContext = createContext<Editor | null>(null);
+/** The open file (its key and name), for what works across files: libraries. */
+export const SessionContext = createContext<DocSession | null>(null);
+
+export function useSession(): DocSession | null {
+  return useContext(SessionContext);
+}
+
+/** The workspace's published libraries, re-rendering the caller when the list changes. */
+export function useLibraries() {
+  useSyncExternalStore(libraries.subscribe, libraries.getVersion);
+  return libraries;
+}
 
 /** The editor, re-rendering the caller whenever editor or document state changes. */
 export function useEditor(): Editor {

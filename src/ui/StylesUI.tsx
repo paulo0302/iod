@@ -3,6 +3,7 @@ import { loadFonts, useFonts } from './fonts';
 import { useEffect, useState } from 'react';
 import { Effect, EffectType, IodNode, Style, StyleType, defaultEffect, isShadow, solid } from '../doc/types';
 import { SLOT_KEY, SLOT_TYPE, StyleSlot, slotApplies, styleById } from '../editor/styles';
+import { libraryName } from '../editor/library';
 import { HexInput, Num, common } from './fields';
 import { useEditor } from './hooks';
 import { Icon } from './icons';
@@ -39,6 +40,12 @@ function grouped(list: Style[]) {
     .map((x, i, all) => ({ ...x, header: x.group && (i === 0 || all[i - 1].group !== x.group) ? x.group : '' }));
 }
 
+/** The file's own styles first, then each library's, under the library's name. */
+function bySource(list: Style[]): { lib: string; list: Style[] }[] {
+  const libs = [...new Set(list.map((s) => s.lib))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
+  return libs.map((lib) => ({ lib, list: list.filter((s) => s.lib === lib) }));
+}
+
 /** A small picture of what a style sets. */
 export function StylePreview({ style }: { style: Style }) {
   const ed = useEditor();
@@ -69,20 +76,25 @@ function StylePicker({ slot, nodes, anchor, onClose }: { slot: StyleSlot; nodes:
     <Popover anchor={anchor} title={TYPE_TITLE[SLOT_TYPE[slot]]} onClose={onClose}>
       <div className="style-list">
         {!list.length && <p className="muted pp-pad">Nenhum estilo ainda.</p>}
-        {grouped(list).map(({ s, leaf, header }) => (
-          <div key={s.id}>
-            {header && <div className="style-group">{header}</div>}
-            <button
-              className={'style-item' + (current === s.id ? ' on' : '')}
-              onClick={() => {
-                ed.applyStyle(slot, s.id);
-                onClose();
-              }}
-            >
-              <StylePreview style={s} />
-              <span className="nm">{leaf}</span>
-              <span className="muted">{describe(s)}</span>
-            </button>
+        {bySource(list).map(({ lib, list: part }) => (
+          <div key={lib || 'local'}>
+            {(lib || bySource(list).length > 1) && <div className="style-source">{lib ? libraryName(ed.store, lib) : 'Este arquivo'}</div>}
+            {grouped(part).map(({ s, leaf, header }) => (
+              <div key={s.id}>
+                {header && <div className="style-group">{header}</div>}
+                <button
+                  className={'style-item' + (current === s.id ? ' on' : '')}
+                  onClick={() => {
+                    ed.applyStyle(slot, s.id);
+                    onClose();
+                  }}
+                >
+                  <StylePreview style={s} />
+                  <span className="nm">{leaf}</span>
+                  <span className="muted">{describe(s)}</span>
+                </button>
+              </div>
+            ))}
           </div>
         ))}
       </div>
@@ -250,7 +262,7 @@ export function LocalStyles() {
               <Icon.plus />
             </button>
           </header>
-          {grouped(ed.styles(type)).map(({ s, leaf, header }) => (
+          {grouped(ed.styles(type).filter((x) => !x.lib)).map(({ s, leaf, header }) => (
             <div key={s.id}>
               {header && <div className="style-group">{header}</div>}
               <div className="style-row">

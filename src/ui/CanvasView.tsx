@@ -11,7 +11,7 @@ import { isDrawStroke, strokeOutline } from '../render/brush';
 import { useEditor } from './hooks';
 import { isSealed } from '../editor/components';
 import { gridPlan } from '../editor/layout';
-import { COMPONENT_DRAG } from './Assets';
+import { COMPONENT_DRAG, componentForDrop } from './Assets';
 import { connectionsOn } from '../editor/prototype';
 
 const ACCENT = '#14b8a6';
@@ -996,12 +996,14 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
         }
       }}
       onDrop={(e) => {
-        const comp = e.dataTransfer.getData(COMPONENT_DRAG);
-        if (comp) {
-          // A component dragged from the assets list: an instance centred where it lands.
+        const data = e.dataTransfer.getData(COMPONENT_DRAG);
+        if (data) {
+          // A component dragged from the assets list (a library's is copied into the file first): an instance centred where it lands.
           e.preventDefault();
+          const comp = componentForDrop(ed.store, data);
           const r = wrap.current!.getBoundingClientRect();
-          return ed.createInstance(comp, ed.toWorld(e.clientX - r.left, e.clientY - r.top));
+          if (comp) ed.createInstance(comp, ed.toWorld(e.clientX - r.left, e.clientY - r.top));
+          return;
         }
         const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/') || f.type === 'video/mp4' || f.type === 'video/webm');
         if (!files.length) return;

@@ -9,6 +9,10 @@ interface IodWorkspaceApi {
   versions(key: string): Promise<import('./workspace').VersionMeta[]>;
   readVersion(key: string, id: string): Promise<string | null>;
   addVersion(key: string, meta: import('./workspace').VersionMeta, content: string): Promise<void>;
+  libraries(): Promise<import('./workspace').LibraryMeta[]>;
+  readLibrary(key: string): Promise<string | null>;
+  publishLibrary(meta: import('./workspace').LibraryMeta, content: string): Promise<void>;
+  unpublishLibrary(key: string): Promise<void>;
 }
 interface IodDesktopApi {
   openFile(): Promise<{ path: string; name: string; content: string } | null>;

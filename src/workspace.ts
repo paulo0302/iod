@@ -1,4 +1,5 @@
-// Local workspace: recent files, autosaved drafts and version history.
+// Local workspace: recent files, autosaved drafts, version history and the
+// libraries files have published.
 // Desktop: files in the app's data folder, written by the main process.
 // Browser (npm run web): IndexedDB. Both satisfy the same interface.
 
@@ -24,6 +25,20 @@ export interface VersionMeta {
   auto: boolean;
 }
 
+/** A published library, as listed: what it holds and which version is current. */
+export interface LibraryMeta {
+  /** The publishing file's key. */
+  key: string;
+  name: string;
+  version: string;
+  /** When this version was published (ms). */
+  at: number;
+  description: string;
+  components: number;
+  styles: number;
+  variables: number;
+}
+
 export interface Workspace {
   /** Whether documents can live at file paths (desktop) or only as drafts (browser). */
   readonly hasFiles: boolean;
@@ -38,6 +53,12 @@ export interface Workspace {
   versions(key: string): Promise<VersionMeta[]>;
   readVersion(key: string, id: string): Promise<string | null>;
   addVersion(key: string, meta: VersionMeta, content: string): Promise<void>;
+  /** Published libraries of every file in this workspace. */
+  libraries(): Promise<LibraryMeta[]>;
+  readLibrary(key: string): Promise<string | null>;
+  /** Publish (or republish) a file's library: the new version replaces the old one. */
+  publishLibrary(meta: LibraryMeta, content: string): Promise<void>;
+  unpublishLibrary(key: string): Promise<void>;
 }
 
 export const MAX_AUTO_VERSIONS = 100;
@@ -114,6 +135,20 @@ class BrowserWorkspace implements Workspace {
     await this.put(`version:${key}:${meta.id}`, content);
     await this.put(`versions:${key}`, list);
   }
+  async libraries() {
+    return ((await this.get<LibraryMeta[]>('libraries')) ?? []).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async readLibrary(key: string) {
+    return (await this.get<string>(`library:${key}`)) ?? null;
+  }
+  async publishLibrary(meta: LibraryMeta, content: string) {
+    await this.put(`library:${meta.key}`, content);
+    await this.put('libraries', [meta, ...(await this.libraries()).filter((x) => x.key !== meta.key)]);
+  }
+  async unpublishLibrary(key: string) {
+    await this.put('libraries', (await this.libraries()).filter((x) => x.key !== key));
+    await this.del(`library:${key}`);
+  }
 }
 
 // ---- Desktop implementation (main process via preload) --------------------
@@ -130,6 +165,10 @@ class DesktopWorkspace implements Workspace {
   versions = (key: string) => this.api.versions(key);
   readVersion = (key: string, id: string) => this.api.readVersion(key, id);
   addVersion = (key: string, meta: VersionMeta, content: string) => this.api.addVersion(key, meta, content);
+  libraries = () => this.api.libraries();
+  readLibrary = (key: string) => this.api.readLibrary(key);
+  publishLibrary = (meta: LibraryMeta, content: string) => this.api.publishLibrary(meta, content);
+  unpublishLibrary = (key: string) => this.api.unpublishLibrary(key);
 }
 
 export const workspace: Workspace = window.iod ? new DesktopWorkspace(window.iod.ws) : new BrowserWorkspace();

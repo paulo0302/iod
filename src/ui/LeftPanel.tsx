@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { IodNode, isGroupLike } from '../doc/types';
 import { isInstance, isSealed } from '../editor/components';
-import { Assets } from './Assets';
+import { Assets, useLibraryUpdates } from './Assets';
 import { useEditor } from './hooks';
 import { Icon, TypeIcon } from './icons';
 
@@ -220,6 +220,7 @@ function Layers() {
 
 export function LeftPanel() {
   const [tab, setTab] = useState<'layers' | 'assets'>('layers');
+  const updates = useLibraryUpdates();
   return (
     <aside className="left-panel" aria-label="Páginas e camadas">
       <div className="lp-tabs" role="tablist">
@@ -228,6 +229,7 @@ export function LeftPanel() {
         </button>
         <button role="tab" aria-selected={tab === 'assets'} className={tab === 'assets' ? 'on' : ''} onClick={() => setTab('assets')}>
           Ativos
+          {updates > 0 && <span className="lp-badge" title="Há atualizações de bibliotecas" aria-label="Há atualizações de bibliotecas" />}
         </button>
       </div>
       {tab === 'layers' ? (

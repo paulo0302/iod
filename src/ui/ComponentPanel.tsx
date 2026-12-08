@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
+import { DocStore } from '../doc/store';
 import { ComponentProp, IodNode } from '../doc/types';
+import { copiedComponents, libraryOfNode } from '../editor/library';
 import { isInstance, isMirror, isTopInstance } from '../editor/components';
 import { boundLayers, ownerAbove, propOwner, setOf, valuesOf, variantProps } from '../editor/variants';
 import { drawNode } from '../render/renderer';
@@ -8,13 +10,14 @@ import { useEditor } from './hooks';
 import { Icon } from './icons';
 
 /** A small picture of a layer, fitted into a square. */
-export function Thumb({ id, size = 40 }: { id: string; size?: number }) {
+export function Thumb({ id, size = 40, store }: { id: string; size?: number; store?: DocStore }) {
   const ed = useEditor();
   const ref = useRef<HTMLCanvasElement>(null);
-  const v = ed.store.version;
+  const src = store ?? ed.store;
+  const v = src.version;
   useEffect(() => {
     const c = ref.current;
-    const n = ed.store.get(id);
+    const n = src.get(id);
     if (!c || !n) return;
     const dpr = window.devicePixelRatio || 1;
     c.width = size * dpr;
@@ -24,8 +27,8 @@ export function Thumb({ id, size = 40 }: { id: string; size?: number }) {
     const s = Math.min((size - 6) / Math.max(1, n.w), (size - 6) / Math.max(1, n.h)) * dpr;
     // drawNode places the layer at its own x/y: shift that back out, centred.
     ctx.setTransform(s, 0, 0, s, (c.width - n.w * s) / 2 - n.x * s, (c.height - n.h * s) / 2 - n.y * s);
-    drawNode(ctx, ed.store, id);
-  }, [ed, id, size, v]);
+    drawNode(ctx, src, id);
+  }, [src, id, size, v]);
   return <canvas ref={ref} className="thumb" style={{ width: size, height: size }} aria-hidden="true" />;
 }
 
@@ -124,7 +127,9 @@ function InstanceSection({ n }: { n: IodNode }) {
   const main = s.get(n.componentId);
   const set = main ? setOf(s, main.id) : null;
   const owner = main ? propOwner(s, main.id) : undefined;
-  const assets = ed.assets();
+  const lib = main ? libraryOfNode(s, main.id) : undefined;
+  // A library instance can swap to the library's components this file has, as well as to the file's own.
+  const assets = [...ed.assets(), ...(lib ? copiedComponents(s, lib.id) : [])];
   const current = set?.id ?? n.componentId;
   return (
     <Section title="Instância">
@@ -173,9 +178,13 @@ function InstanceSection({ n }: { n: IodNode }) {
           </label>
         );
       })}
-      <button className="wide" disabled={!main} onClick={() => ed.goToComponent(n.componentId)}>
-        Ir para o componente principal
-      </button>
+      {lib ? (
+        <span className="muted">Componente da biblioteca {lib.name}. Ele muda quando você aceita atualizações da biblioteca.</span>
+      ) : (
+        <button className="wide" disabled={!main} onClick={() => ed.goToComponent(n.componentId)}>
+          Ir para o componente principal
+        </button>
+      )}
       <div className="btn-row">
         <button className="wide" title="Desfaz todas as substituições desta instância" onClick={() => ed.resetSelection()}>
           Redefinir

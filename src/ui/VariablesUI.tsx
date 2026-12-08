@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IodNode, VarCollection, VarType, VarValue, Variable } from '../doc/types';
 import { BINDABLE, findVar, modeFor, resolveVar } from '../editor/variables';
+import { libraryName } from '../editor/library';
 import { TextField } from './ComponentPanel';
 import { HexInput, Section } from './fields';
 import { useEditor } from './hooks';
@@ -99,7 +100,8 @@ function ValueCell({ col, v, modeId }: { col: VarCollection; v: Variable; modeId
 /** The variables window: collections on the left, a table of variables by mode on the right. */
 export function VariablesDialog({ onClose }: { onClose: () => void }) {
   const ed = useEditor();
-  const cols = ed.variables();
+  // Library collections change only in their library.
+  const cols = ed.variables().filter((c) => !c.lib);
   const [colId, setColId] = useState(cols[0]?.id ?? '');
   const col = cols.find((c) => c.id === colId) ?? cols[0];
   useEffect(() => {
@@ -254,7 +256,7 @@ function ModeRows({ target }: { target: IodNode }) {
 /** When nothing is selected: the page's modes and a way into the variables window. */
 export function LocalVariables() {
   const ed = useEditor();
-  const cols = ed.variables();
+  const cols = ed.variables().filter((c) => !c.lib);
   const count = cols.reduce((a, c) => a + c.variables.length, 0);
   return (
     <Section title="Variáveis locais">
@@ -312,7 +314,7 @@ export function VariablesSection({ nodes }: { nodes: IodNode[] }) {
               {ed.variables().map((c) => {
                 const vs = c.variables.filter((v) => v.type === b.type);
                 return vs.length ? (
-                  <optgroup key={c.id} label={c.name}>
+                  <optgroup key={c.id} label={c.lib ? `${c.name} · ${libraryName(ed.store, c.lib)}` : c.name}>
                     {vs.map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.name}

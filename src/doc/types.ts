@@ -16,7 +16,8 @@ export type NodeType =
   | 'STAR'
   | 'VECTOR'
   | 'BOOLEAN'
-  | 'TEXT';
+  | 'TEXT'
+  | 'LIBRARY';
 
 /** How a boolean layer combines its children (the first one is the base). */
 export type BooleanOp = 'UNION' | 'SUBTRACT' | 'INTERSECT' | 'EXCLUDE';
@@ -451,6 +452,8 @@ export interface IodNode {
   devReady: boolean;
   /** A note for developers pinned to this layer ('' when none). */
   annotation: string;
+  /** LIBRARY: which published library this container holds copies from, and which version. */
+  library: LibraryRef | null;
   /** PAGE: distances kept between pairs of layers. */
   measures: Measure[];
 }
@@ -702,6 +705,23 @@ export interface VarCollection {
   name: string;
   modes: VarMode[];
   variables: Variable[];
+  /** Key of the library it was copied from ('' for the file's own). */
+  lib: string;
+}
+
+/**
+ * A library a file uses. Its LIBRARY node (a child of the document, never on
+ * a page) holds copies of the library's components that the file uses; its
+ * styles and variable collections are copied into the document's lists.
+ * Copies keep the library's ids, prefixed with the library's key.
+ */
+export interface LibraryRef {
+  /** The library's key: the key of the file that publishes it. */
+  key: string;
+  /** The published version the copies come from. */
+  version: string;
+  /** When that version was published (ms). */
+  at: number;
 }
 
 /** The font a text style sets. */
@@ -720,6 +740,8 @@ export interface Style {
   paints: Paint[];
   font: TextFont;
   effects: Effect[];
+  /** Key of the library it was copied from ('' for the file's own). */
+  lib: string;
 }
 
 /** A component property an instance can set: the words of a text layer, or whether layers show. */
@@ -736,7 +758,7 @@ export interface IodDocument {
   images: Record<string, string>;
 }
 
-export const CONTAINER_TYPES: NodeType[] = ['DOCUMENT', 'PAGE', 'SECTION', 'FRAME', 'GROUP', 'BOOLEAN'];
+export const CONTAINER_TYPES: NodeType[] = ['DOCUMENT', 'PAGE', 'SECTION', 'FRAME', 'GROUP', 'BOOLEAN', 'LIBRARY'];
 /**
  * Where screens live: the page, or a section on it (sections organise the
  * page and may nest). Frames directly on a board are a prototype's screens.
@@ -745,7 +767,7 @@ export const isBoard = (n: IodNode | undefined | null) => !!n && (n.type === 'PA
 /** Groups and booleans: their box follows their children and scales them. */
 export const isGroupLike = (n: IodNode | undefined) => !!n && (n.type === 'GROUP' || n.type === 'BOOLEAN');
 export const isContainer = (n: IodNode) => CONTAINER_TYPES.includes(n.type);
-export const isLayer = (n: IodNode) => n.type !== 'DOCUMENT' && n.type !== 'PAGE';
+export const isLayer = (n: IodNode) => n.type !== 'DOCUMENT' && n.type !== 'PAGE' && n.type !== 'LIBRARY';
 
 export const TYPE_LABEL: Record<NodeType, string> = {
   DOCUMENT: 'Documento',
@@ -762,6 +784,7 @@ export const TYPE_LABEL: Record<NodeType, string> = {
   VECTOR: 'Vetor',
   BOOLEAN: 'Booleana',
   TEXT: 'Texto',
+  LIBRARY: 'Biblioteca',
 };
 
 /** What a layer is, as the panels name it (components and instances are frames underneath). */
@@ -945,6 +968,7 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     devReady: false,
     annotation: '',
     measures: [],
+    library: null,
   };
   if (type === 'FRAME') Object.assign(base, { fills: [solid('#ffffff')], clipsContent: true });
   if (type === 'SECTION') Object.assign(base, { fills: [solid('#ffffff')], strokes: [solid('#000000', 0.1)], strokeAlign: 'INSIDE' });
@@ -1089,6 +1113,7 @@ function parseStyle(x: Style | null | undefined, images: Record<string, string>)
       lineHeight: Math.max(0.5, num(f.lineHeight, 1.25)),
     },
     effects: x.type === 'EFFECT' && Array.isArray(x.effects) ? x.effects.map(parseEffect).filter((e): e is Effect => !!e).slice(0, 20) : [],
+    lib: ref(x.lib),
   };
 }
 
@@ -1124,7 +1149,13 @@ function parseCollection(c: unknown): VarCollection | null {
       }
       return { id: v.id.slice(0, 64), name: v.name.slice(0, 200), type: v.type, values };
     });
-  return { id: o.id.slice(0, 64), name: o.name.slice(0, 100), modes, variables };
+  return { id: o.id.slice(0, 64), name: o.name.slice(0, 100), modes, variables, lib: ref(o.lib) };
+}
+
+function parseLibraryRef(x: unknown): LibraryRef | null {
+  const o = x as LibraryRef;
+  if (!o || typeof o !== 'object' || typeof o.key !== 'string' || !o.key) return null;
+  return { key: o.key.slice(0, 80), version: ref(o.version), at: typeof o.at === 'number' && Number.isFinite(o.at) ? o.at : 0 };
 }
 
 function parseProp(p: unknown): ComponentProp | null {
@@ -1269,6 +1300,7 @@ export function parseDocument(raw: unknown): IodDocument {
               .slice(0, MAX_MEASURES)
           : [],
       comments: n.type === 'PAGE' && Array.isArray(n.comments) ? n.comments.map(parseThread).filter((x): x is CommentThread => !!x).slice(0, MAX_THREADS) : [],
+      library: n.type === 'LIBRARY' ? parseLibraryRef(n.library) : null,
     };
   }
   const root = nodes[src.root];

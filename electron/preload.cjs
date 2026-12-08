@@ -23,5 +23,9 @@ contextBridge.exposeInMainWorld('iod', {
     versions: call('ws:versions'),
     readVersion: call('ws:read-version'),
     addVersion: call('ws:add-version'),
+    libraries: call('ws:libraries'),
+    readLibrary: call('ws:read-library'),
+    publishLibrary: call('ws:publish-library'),
+    unpublishLibrary: call('ws:unpublish-library'),
   },
 });

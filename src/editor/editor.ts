@@ -567,8 +567,11 @@ export class Editor {
     const g = this.store.get(gid);
     if (!g) return;
     if (!g.children.length) return this.store.remove(gid);
-    // A boolean's box is its result's; a group's is its children's.
-    const b = (g.type === 'BOOLEAN' ? computeBoolean(this.store, gid).bounds : null) ?? boundsOf(g.children.flatMap((c) => corners(this.node(c), localMatrix(this.node(c)))));
+    // A boolean's box is its result's; a group's is its children's, where a
+    // mask stands for the layers above it (they only show inside it).
+    const mask = g.type === 'GROUP' ? g.children.findIndex((c) => this.node(c).isMask && this.node(c).visible) : -1;
+    const boxed = mask >= 0 ? g.children.slice(0, mask + 1) : g.children;
+    const b = (g.type === 'BOOLEAN' ? computeBoolean(this.store, gid).bounds : null) ?? boundsOf(boxed.flatMap((c) => corners(this.node(c), localMatrix(this.node(c)))));
     if (Math.abs(b.x) < 1e-6 && Math.abs(b.y) < 1e-6 && Math.abs(b.w - g.w) < 1e-6 && Math.abs(b.h - g.h) < 1e-6) return;
     const newWorld = mul(worldMatrix(this.store, gid), T(b.x, b.y));
     const pw = parentMatrix(this.store, gid);
@@ -805,6 +808,31 @@ export class Editor {
     });
     this.select([wrapId]);
   }
+  /**
+   * Ctrl+Alt+M: group the selection with its bottom layer as a mask (the
+   * layers above show only through its shape), or, when every selected layer
+   * already is a mask, turn them back into plain layers.
+   */
+  toggleMask() {
+    const ids = this.topSelection();
+    if (!ids.length || ids.some((id) => isMirror(this.node(id)))) return;
+    if (ids.every((id) => this.node(id).isMask)) {
+      this.store.transact(() => {
+        ids.forEach((id) => this.store.update(id, { isMask: false }));
+        this.fitGroups(ids);
+      });
+      return this.emit();
+    }
+    this.store.transact(() => {
+      this.wrapSelection('GROUP');
+      const group = this.node(this.selection[0]);
+      if (group?.type !== 'GROUP') return;
+      this.store.update(group.id, { name: 'Grupo de máscara' });
+      this.store.update(group.children[0], { isMask: true });
+      this.fitGroups([group.children[0]]);
+    });
+  }
+
   /**
    * Shift+A: turn the selected frame into an auto layout frame, or wrap the
    * selection in a new one. Direction, spacing and padding are read from how
@@ -1912,6 +1940,13 @@ export class Editor {
     if (lock) this.select(this.selection.filter((id) => !ids.includes(id)));
   }
 
+  /** Layout grids drawn over frames (Ctrl+Shift+4). */
+  showGrids = true;
+  toggleGrids() {
+    this.showGrids = !this.showGrids;
+    this.emit();
+  }
+
   toggleRulers() {
     this.rulers = !this.rulers;
     this.emit();
@@ -2824,6 +2859,8 @@ export class Editor {
       if (k === 'd') return this.duplicateSelection(), true;
       if (k === 'a') return this.selectAll(), true;
       if (k === 'g' && e.altKey) return this.wrapSelection('FRAME'), true;
+      if (k === 'm' && e.altKey) return this.toggleMask(), true;
+      if (e.code === 'Digit4' && e.shiftKey) return this.toggleGrids(), true;
       if (k === 'k' && e.altKey) return this.createComponent(), true;
       if (k === 'b' && e.altKey) return this.detachSelection(), true;
       if (k === 'e' && !e.shiftKey && !e.altKey) return this.flattenSelection(), true;

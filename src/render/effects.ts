@@ -12,7 +12,8 @@ interface Layer {
 }
 const pool: Layer[] = [];
 
-function take(w: number, h: number): Layer {
+/** A cleared offscreen canvas of w×h from a small pool; hand it back with give(). */
+export function take(w: number, h: number): Layer {
   const l = pool.pop() ?? (() => {
     const c = document.createElement('canvas');
     return { c, ctx: c.getContext('2d')! };
@@ -30,7 +31,7 @@ function take(w: number, h: number): Layer {
   l.ctx.filter = 'none';
   return l;
 }
-const give = (l: Layer) => void (pool.length < 8 && pool.push(l));
+export const give = (l: Layer) => void (pool.length < 8 && pool.push(l));
 
 /** CSS blur for a Figma-style blur radius (the radius is 2σ). */
 const blurCss = (radius: number, zoom: number) => (radius > 0 ? `blur(${(radius / 2) * zoom}px)` : 'none');
@@ -40,6 +41,8 @@ const hasGeometry = (n: IodNode) => n.type !== 'GROUP' && n.type !== 'TEXT' && n
 /**
  * Draw `n` (the context already in its local space) with its effects.
  * `content` draws the layer itself at full opacity into the given context.
+ * The result is composited with the context's current composite operation
+ * (the layer's blend mode).
  */
 export function drawWithEffects(ctx: CanvasRenderingContext2D, n: IodNode, effects: Effect[], content: (c: CanvasRenderingContext2D) => void) {
   const W = ctx.canvas.width,
@@ -56,6 +59,7 @@ export function drawWithEffects(ctx: CanvasRenderingContext2D, n: IodNode, effec
       tmp.ctx.filter = blurCss(e.blur, zoom);
       tmp.ctx.drawImage(ctx.canvas, 0, 0);
       ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
       ctx.clip(shapePath(n));
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(tmp.c, 0, 0);

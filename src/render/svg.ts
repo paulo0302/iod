@@ -1,10 +1,10 @@
 // SVG export: the same geometry (pathData) and paint rules as the canvas renderer.
 import { M, inv, localMatrix, mul, parentMatrix, visualBounds } from '../doc/geom';
 import { DocStore } from '../doc/store';
-import { Effect, FONT_STACK, IodNode, Paint, effectMargin } from '../doc/types';
+import { BLEND_CSS, Effect, FONT_STACK, IodNode, Paint, effectMargin } from '../doc/types';
 import { loadImage } from './images';
 import { radialRadius, stopsOf } from './paint';
-import { imagePlacement } from './renderer';
+import { hasSides, imagePlacement, sidesRegion } from './renderer';
 import { layoutText, pathData } from './shapes';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -103,12 +103,26 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
 
   const strokeOf = (n: IodNode, d: string): string => {
     const strokes = n.strokes.filter((s) => s.visible && s.type !== 'IMAGE');
-    if (!strokes.length || n.strokeWeight <= 0) return '';
+    if (!strokes.length) return '';
+    if (hasSides(n)) {
+      if (!n.strokeSides.some((v) => v > 0)) return '';
+      const { outer, inner } = sidesRegion(n);
+      const rect = ([x, y, w, h]: number[]) => `M${num(x)} ${num(y)}h${num(w)}v${num(h)}h${num(-w)}Z`;
+      let clip = '';
+      if (n.strokeAlign === 'INSIDE') {
+        const c = id('clip');
+        defs.push(`<clipPath id="${c}"><path d="${d}"/></clipPath>`);
+        clip = ` clip-path="url(#${c})"`;
+      }
+      return `<g${clip}>${strokes.map((s) => `<path d="${rect(outer)}${rect(inner)}" fill-rule="evenodd" ${paintAttr(n, s, 'fill')}/>`).join('')}</g>`;
+    }
+    if (n.strokeWeight <= 0) return '';
     const open = n.type === 'LINE' || (n.type === 'VECTOR' && !n.closed);
     const align = open ? 'CENTER' : n.strokeAlign;
     const width = align === 'CENTER' ? n.strokeWeight : n.strokeWeight * 2;
-    const cap = n.type === 'LINE' ? ' stroke-linecap="round"' : '';
-    const join = n.type === 'VECTOR' ? ' stroke-linejoin="round"' : '';
+    const cap = n.strokeCap === 'NONE' ? '' : ` stroke-linecap="${n.strokeCap === 'ROUND' ? 'round' : 'square'}"`;
+    const join = n.strokeJoin === 'MITER' ? '' : ` stroke-linejoin="${n.strokeJoin === 'ROUND' ? 'round' : 'bevel'}"`;
+    const dash = n.dashPattern.length ? ` stroke-dasharray="${n.dashPattern.map(num).join(' ')}"` : '';
     let wrapOpen = '',
       wrapClose = '';
     if (align === 'INSIDE') {
@@ -124,7 +138,7 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
     }
     let out = wrapOpen;
     for (const s of strokes) {
-      out += `<path d="${d}" fill="none" ${paintAttr(n, s, 'stroke')} stroke-width="${num(width)}"${cap}${join}/>`;
+      out += `<path d="${d}" fill="none" ${paintAttr(n, s, 'stroke')} stroke-width="${num(width)}"${cap}${join}${dash}/>`;
       if (n.type === 'LINE' && n.arrowEnd) {
         const a = Math.max(8, n.strokeWeight * 4);
         out += `<path d="M${num(n.w)} 0L${num(n.w - a)} ${num(-a * 0.6)}L${num(n.w - a)} ${num(a * 0.6)}Z" ${paintAttr(n, s, 'fill')}/>`;
@@ -162,18 +176,34 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
     return fills.map((f) => `<text ${font} text-anchor="${anchor}" dominant-baseline="central" xml:space="preserve" ${paintAttr(n, f, 'fill')}>${lines}</text>`).join('');
   };
 
-  const node = (nid: string, m: M): string => {
+  /** A parent's children; a visible mask hides itself and masks (by alpha) the layers above it. */
+  const children = (ids: string[]): string => {
+    let out = '';
+    for (let i = 0; i < ids.length; i++) {
+      const m = store.get(ids[i]);
+      if (m?.isMask && m.visible) {
+        const k = id('mask');
+        defs.push(`<mask id="${k}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000" style="mask-type:alpha">${node(m.id, [1, 0, 0, 1, 0, 0], true)}</mask>`);
+        return out + `<g mask="url(#${k})">${children(ids.slice(i + 1))}</g>`;
+      }
+      out += node(ids[i], [1, 0, 0, 1, 0, 0]);
+    }
+    return out;
+  };
+
+  const node = (nid: string, m: M, asMask = false): string => {
     const n = store.get(nid);
-    if (!n || !n.visible) return '';
+    if (!n || !n.visible || (n.isMask && !asMask)) return '';
     const mm = mul(m, localMatrix(n));
     const op = n.opacity < 1 ? ` opacity="${num(n.opacity)}"` : '';
-    const open = `<g transform="${matrix(mm)}"${op}${filterOf(n, n.effects, mm)}${n.name ? ` data-name="${esc(n.name)}"` : ''}>`;
-    if (n.type === 'GROUP') return open + n.children.map((c) => node(c, [1, 0, 0, 1, 0, 0])).join('') + '</g>';
+    const blend = n.blendMode === 'PASS_THROUGH' ? '' : ` style="mix-blend-mode:${BLEND_CSS[n.blendMode]}${n.blendMode === 'NORMAL' && n.children.length ? ';isolation:isolate' : ''}"`;
+    const open = `<g transform="${matrix(mm)}"${op}${blend}${filterOf(n, n.effects, mm)}${n.name ? ` data-name="${esc(n.name)}"` : ''}>`;
+    if (n.type === 'GROUP') return open + children(n.children) + '</g>';
     if (n.type === 'TEXT') return open + text(n) + '</g>';
     const d = pathData(n);
     let inner = n.type === 'LINE' ? '' : fillsOf(n, d);
     if (n.type === 'FRAME' && n.children.length) {
-      const kids = n.children.map((c) => node(c, [1, 0, 0, 1, 0, 0])).join('');
+      const kids = children(n.children);
       if (n.clipsContent) {
         const c = id('clip');
         defs.push(`<clipPath id="${c}"><path d="${d}"/></clipPath>`);
@@ -183,7 +213,8 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
     return open + inner + strokeOf(n, d) + '</g>';
   };
 
-  const body = ids.map((i) => node(i, mul([1, 0, 0, 1, -b.x, -b.y], parentMatrix(store, i)))).join('');
+  // A mask exported on its own shows its shape.
+  const body = ids.map((i) => node(i, mul([1, 0, 0, 1, -b.x, -b.y], parentMatrix(store, i)), true)).join('');
   const w = num(b.w),
     h = num(b.h);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="none">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body}</svg>`;

@@ -129,6 +129,7 @@ export function TopBar(props: { fileName: string; dirty: boolean; renamable: boo
             {item('Zoom para 200%', '', () => ed.setZoom(2))}
             <hr />
             {item(ed.rulers ? 'Ocultar réguas' : 'Mostrar réguas', '⇧ R', () => ed.toggleRulers())}
+            {item(ed.showGrids ? 'Ocultar grades de layout' : 'Mostrar grades de layout', 'Ctrl ⇧ 4', () => ed.toggleGrids())}
           </div>
         )}
       </div>

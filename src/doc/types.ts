@@ -84,6 +84,122 @@ export interface VPoint {
 }
 
 export type StrokeAlign = 'INSIDE' | 'CENTER' | 'OUTSIDE';
+/** How open stroke ends look. */
+export type StrokeCap = 'NONE' | 'ROUND' | 'SQUARE';
+/** How stroke corners look. */
+export type StrokeJoin = 'MITER' | 'BEVEL' | 'ROUND';
+export const STROKE_CAPS: StrokeCap[] = ['NONE', 'ROUND', 'SQUARE'];
+export const STROKE_JOINS: StrokeJoin[] = ['MITER', 'BEVEL', 'ROUND'];
+
+/**
+ * How a layer mixes with what is below it. PASS_THROUGH (the default) lets a
+ * group's children blend with the layers below the group; NORMAL keeps them
+ * inside it.
+ */
+export type BlendMode =
+  | 'PASS_THROUGH'
+  | 'NORMAL'
+  | 'DARKEN'
+  | 'MULTIPLY'
+  | 'COLOR_BURN'
+  | 'LIGHTEN'
+  | 'SCREEN'
+  | 'COLOR_DODGE'
+  | 'PLUS_LIGHTER'
+  | 'OVERLAY'
+  | 'SOFT_LIGHT'
+  | 'HARD_LIGHT'
+  | 'DIFFERENCE'
+  | 'EXCLUSION'
+  | 'HUE'
+  | 'SATURATION'
+  | 'COLOR'
+  | 'LUMINOSITY';
+/** Blend modes in menu order, with their CSS mix-blend-mode (also the canvas composite operation, except PLUS_LIGHTER). */
+export const BLEND_CSS: Record<BlendMode, string> = {
+  PASS_THROUGH: 'normal',
+  NORMAL: 'normal',
+  DARKEN: 'darken',
+  MULTIPLY: 'multiply',
+  COLOR_BURN: 'color-burn',
+  LIGHTEN: 'lighten',
+  SCREEN: 'screen',
+  COLOR_DODGE: 'color-dodge',
+  PLUS_LIGHTER: 'plus-lighter',
+  OVERLAY: 'overlay',
+  SOFT_LIGHT: 'soft-light',
+  HARD_LIGHT: 'hard-light',
+  DIFFERENCE: 'difference',
+  EXCLUSION: 'exclusion',
+  HUE: 'hue',
+  SATURATION: 'saturation',
+  COLOR: 'color',
+  LUMINOSITY: 'luminosity',
+};
+export const BLEND_MODES = Object.keys(BLEND_CSS) as BlendMode[];
+
+/**
+ * A layout grid drawn over a frame while editing: columns, rows, or a square
+ * grid. Columns and rows either stretch between the margins (`offset`) or have
+ * a fixed `size` placed at the start, centre or end.
+ */
+export interface LayoutGrid {
+  pattern: 'COLUMNS' | 'ROWS' | 'GRID';
+  visible: boolean;
+  color: string;
+  opacity: number;
+  /** GRID: the cell size; COLUMNS / ROWS when not stretched: each band's size. */
+  size: number;
+  count: number;
+  gutter: number;
+  /** Margin (stretch) or offset from the aligned edge. */
+  offset: number;
+  align: 'STRETCH' | 'MIN' | 'CENTER' | 'MAX';
+}
+const GRID_PATTERNS: LayoutGrid['pattern'][] = ['COLUMNS', 'ROWS', 'GRID'];
+const GRID_ALIGNS: LayoutGrid['align'][] = ['STRETCH', 'MIN', 'CENTER', 'MAX'];
+export const MAX_GRIDS = 20;
+
+export function defaultGrid(pattern: LayoutGrid['pattern']): LayoutGrid {
+  return pattern === 'GRID'
+    ? { pattern, visible: true, color: '#ff0000', opacity: 0.1, size: 10, count: 5, gutter: 20, offset: 0, align: 'STRETCH' }
+    : { pattern, visible: true, color: '#ff0000', opacity: 0.1, size: 64, count: 5, gutter: 20, offset: 0, align: 'STRETCH' };
+}
+
+/** Where each column (or row) of a grid lies along a length: start and size. */
+export function gridBands(len: number, g: LayoutGrid): { start: number; size: number }[] {
+  const count = Math.max(1, g.count);
+  const out: { start: number; size: number }[] = [];
+  let size = g.size;
+  let start = g.offset;
+  if (g.align === 'STRETCH') size = (len - 2 * g.offset - g.gutter * (count - 1)) / count;
+  else {
+    const total = count * g.size + (count - 1) * g.gutter;
+    if (g.align === 'MAX') start = len - g.offset - total;
+    else if (g.align === 'CENTER') start = (len - total) / 2 + g.offset;
+  }
+  if (size <= 0) return out;
+  for (let i = 0; i < count; i++) out.push({ start: start + i * (size + g.gutter), size });
+  return out;
+}
+
+function parseGrid(x: unknown): LayoutGrid | null {
+  const o = x as LayoutGrid;
+  if (!o || typeof o !== 'object' || !GRID_PATTERNS.includes(o.pattern)) return null;
+  const d = defaultGrid(o.pattern);
+  const len = (v: unknown, def: number, min: number) => Math.min(1e4, Math.max(min, num(v, def)));
+  return {
+    pattern: o.pattern,
+    visible: o.visible !== false,
+    color: HEX.test(o.color) ? o.color : d.color,
+    opacity: unit(o.opacity, d.opacity),
+    size: len(o.size, d.size, 1),
+    count: Math.round(len(o.count, d.count, 1)),
+    gutter: len(o.gutter, d.gutter, 0),
+    offset: len(o.offset, d.offset, -1e4),
+    align: GRID_ALIGNS.includes(o.align) ? o.align : 'STRETCH',
+  };
+}
 
 /** Auto layout (frames): children flow in a row or column. */
 export type LayoutMode = 'NONE' | 'HORIZONTAL' | 'VERTICAL';
@@ -113,9 +229,20 @@ export interface IodNode {
   strokes: Paint[];
   strokeWeight: number;
   strokeAlign: StrokeAlign;
+  strokeCap: StrokeCap;
+  strokeJoin: StrokeJoin;
+  /** Dash and gap lengths, repeated along the stroke ([] for a solid stroke). */
+  dashPattern: number[];
+  /** RECTANGLE / FRAME: top, right, bottom, left stroke weights ([] when every side uses strokeWeight). */
+  strokeSides: number[];
   cornerRadius: number;
   clipsContent: boolean;
   effects: Effect[];
+  blendMode: BlendMode;
+  /** Masks the layers above it in the same parent (and is not drawn itself). */
+  isMask: boolean;
+  /** FRAME: layout grids shown while editing. */
+  layoutGrids: LayoutGrid[];
   // Auto layout (FRAME)
   layoutMode: LayoutMode;
   itemSpacing: number;
@@ -417,7 +544,7 @@ export const TYPE_LABEL: Record<NodeType, string> = {
 };
 
 /** What a layer is, as the panels name it (components and instances are frames underneath). */
-export const kindLabel = (n: IodNode) => (n.isComponent ? 'Componente' : n.isComponentSet ? 'Conjunto de componentes' : n.componentId ? 'Instância' : TYPE_LABEL[n.type]);
+export const kindLabel = (n: IodNode) => (n.isMask ? 'Máscara' : n.isComponent ? 'Componente' : n.isComponentSet ? 'Conjunto de componentes' : n.componentId ? 'Instância' : TYPE_LABEL[n.type]);
 
 export const DEFAULT_FONT = 'Inter';
 export const FONT_STACK: Record<string, string> = {
@@ -488,9 +615,16 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     strokes: [],
     strokeWeight: 1,
     strokeAlign: 'INSIDE',
+    strokeCap: type === 'LINE' ? 'ROUND' : 'NONE',
+    strokeJoin: type === 'VECTOR' ? 'ROUND' : 'MITER',
+    dashPattern: [],
+    strokeSides: [],
     cornerRadius: 0,
     clipsContent: false,
     effects: [],
+    blendMode: 'PASS_THROUGH',
+    isMask: false,
+    layoutGrids: [],
     layoutMode: 'NONE',
     itemSpacing: 10,
     spaceBetween: false,
@@ -605,6 +739,12 @@ function parseEffect(e: Effect | null | undefined): Effect | null {
   };
 }
 
+/** A dash pattern from untrusted data: up to 8 lengths, [] when nothing would be drawn as dashes. */
+export function dashes(v: unknown): number[] {
+  const d = Array.isArray(v) ? v.slice(0, 8).map((x) => Math.min(1e4, Math.max(0, num(x, 0)))) : [];
+  return d.some((x) => x > 0) ? d : [];
+}
+
 const ref = (v: unknown) => (typeof v === 'string' ? v.slice(0, 64) : '');
 export const DEFAULT_TEXT_FONT: TextFont = { fontFamily: DEFAULT_FONT, fontSize: 16, fontWeight: 400, lineHeight: 1.25 };
 
@@ -702,6 +842,14 @@ export function parseDocument(raw: unknown): IodDocument {
       strokes: paints(n.strokes),
       strokeWeight: Math.max(0, num(n.strokeWeight, def.strokeWeight)),
       strokeAlign: ['INSIDE', 'CENTER', 'OUTSIDE'].includes(n.strokeAlign) ? n.strokeAlign : def.strokeAlign,
+      strokeCap: oneOf(n.strokeCap, STROKE_CAPS, def.strokeCap),
+      strokeJoin: oneOf(n.strokeJoin, STROKE_JOINS, def.strokeJoin),
+      dashPattern: dashes(n.dashPattern),
+      strokeSides:
+        (n.type === 'RECTANGLE' || n.type === 'FRAME') && Array.isArray(n.strokeSides) && n.strokeSides.length === 4 ? n.strokeSides.map((v) => Math.min(500, Math.max(0, num(v, 0)))) : [],
+      blendMode: oneOf(n.blendMode, BLEND_MODES, 'PASS_THROUGH'),
+      isMask: n.type !== 'DOCUMENT' && n.type !== 'PAGE' && n.isMask === true,
+      layoutGrids: n.type === 'FRAME' && Array.isArray(n.layoutGrids) ? n.layoutGrids.map(parseGrid).filter((g): g is LayoutGrid => !!g).slice(0, MAX_GRIDS) : [],
       cornerRadius: Math.max(0, num(n.cornerRadius, 0)),
       clipsContent: !!n.clipsContent,
       layoutMode: n.type === 'FRAME' && ['HORIZONTAL', 'VERTICAL'].includes(n.layoutMode) ? n.layoutMode : 'NONE',

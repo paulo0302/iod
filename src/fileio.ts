@@ -2,7 +2,7 @@ import { parentMatrix, visualBounds } from './doc/geom';
 import { DocStore } from './doc/store';
 import { IodDocument, parseDocument } from './doc/types';
 import { loadImage } from './render/images';
-import { drawNode } from './render/renderer';
+import { drawChildren, drawNode } from './render/renderer';
 
 export const FILE_VERSION = 1;
 export type ExportFormat = 'png' | 'jpg' | 'svg';
@@ -75,7 +75,8 @@ export async function renderToBlob(store: DocStore, ids: string[], scale: number
     const pm = parentMatrix(store, id);
     ctx.setTransform(scale, 0, 0, scale, (pad - b.x) * scale, (pad - b.y) * scale);
     ctx.transform(pm[0], pm[1], pm[2], pm[3], pm[4], pm[5]);
-    drawNode(ctx, store, id);
+    // A mask exported on its own shows its shape.
+    drawNode(ctx, store, id, { asMask: true });
   }
   return new Promise((res, rej) => canvas.toBlob((bl) => (bl ? res(bl) : rej(new Error('Falha ao gerar imagem.'))), type === 'jpg' ? 'image/jpeg' : 'image/png', 0.92));
 }
@@ -99,10 +100,8 @@ export async function renderThumbnail(store: DocStore, maxW = 400, maxH = 250): 
     const s = Math.min((maxW - pad * 2) / b.w, (maxH - pad * 2) / b.h, 2);
     const ox = (maxW - b.w * s) / 2 - b.x * s,
       oy = (maxH - b.h * s) / 2 - b.y * s;
-    for (const id of ids) {
-      ctx.setTransform(s, 0, 0, s, ox, oy);
-      drawNode(ctx, store, id);
-    }
+    ctx.setTransform(s, 0, 0, s, ox, oy);
+    drawChildren(ctx, store, ids);
   }
   return canvas.toDataURL('image/jpeg', 0.8);
 }

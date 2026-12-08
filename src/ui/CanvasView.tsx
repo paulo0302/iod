@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { M, Pt, ap, mul, unionBounds, worldMatrix, worldBounds } from '../doc/geom';
-import { FONT_STACK } from '../doc/types';
+import { FONT_STACK, gridBands } from '../doc/types';
+import { hexRgba } from '../render/paint';
 import { Editor, PointerInfo } from '../editor/editor';
 import { onImageLoad } from '../render/images';
 import { drawPage } from '../render/renderer';
@@ -378,6 +379,50 @@ function drawMeasurements(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number
   }
 }
 
+/** Layout grids of the visible frames on the page, over their content and clipped to them. */
+function drawLayoutGrids(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
+  const store = ed.store;
+  const screen: M = [ed.cam.zoom, 0, 0, ed.cam.zoom, ed.cam.x, ed.cam.y];
+  const visit = (id: string) => {
+    const n = store.get(id);
+    if (!n || !n.visible) return;
+    if (n.type === 'FRAME' && n.layoutGrids.some((g) => g.visible)) {
+      const m = mul(screen, worldMatrix(store, id));
+      const s = Math.hypot(m[0], m[1]);
+      ctx.save();
+      ctx.setTransform(dpr * m[0], dpr * m[1], dpr * m[2], dpr * m[3], dpr * m[4], dpr * m[5]);
+      ctx.beginPath();
+      ctx.rect(0, 0, n.w, n.h);
+      ctx.clip();
+      for (const g of n.layoutGrids) {
+        if (!g.visible) continue;
+        ctx.fillStyle = ctx.strokeStyle = hexRgba(g.color, g.opacity);
+        if (g.pattern === 'GRID') {
+          // Too dense to read when cells are under 4 screen pixels.
+          if (g.size * s < 4) continue;
+          ctx.lineWidth = 1 / s;
+          ctx.beginPath();
+          for (let x = g.size; x < n.w; x += g.size) {
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, n.h);
+          }
+          for (let y = g.size; y < n.h; y += g.size) {
+            ctx.moveTo(0, y);
+            ctx.lineTo(n.w, y);
+          }
+          ctx.stroke();
+        } else
+          for (const b of gridBands(g.pattern === 'COLUMNS' ? n.w : n.h, g))
+            if (g.pattern === 'COLUMNS') ctx.fillRect(b.start, 0, b.size, n.h);
+            else ctx.fillRect(0, b.start, n.w, b.size);
+      }
+      ctx.restore();
+    }
+    n.children.forEach(visit);
+  };
+  ed.page().children.forEach(visit);
+}
+
 function draw(canvas: HTMLCanvasElement, ed: Editor, labels: Label[]) {
   const dpr = window.devicePixelRatio || 1;
   const ctx = canvas.getContext('2d')!;
@@ -391,6 +436,7 @@ function draw(canvas: HTMLCanvasElement, ed: Editor, labels: Label[]) {
 
   ctx.setTransform(dpr * cam.zoom, 0, 0, dpr * cam.zoom, dpr * cam.x, dpr * cam.y);
   drawPage(ctx, store, page.id, { hideId: ed.editingText });
+  if (ed.showGrids && !ed.devMode) drawLayoutGrids(ctx, ed, dpr);
 
   // ---- Overlay (screen space) ----
   const screen: M = [cam.zoom, 0, 0, cam.zoom, cam.x, cam.y];

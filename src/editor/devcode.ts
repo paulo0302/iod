@@ -1,7 +1,7 @@
 // Dev Mode: a layer described as CSS. Each line keeps the value it shows and,
 // where the design ties it to one, the variable or style behind it.
 import { DocStore } from '../doc/store';
-import { Effect, FONT_STACK, IodNode, Paint } from '../doc/types';
+import { BLEND_CSS, Effect, FONT_STACK, IodNode, Paint } from '../doc/types';
 import { radialRadius } from '../render/paint';
 import { isAutoLayout } from './layout';
 import { styleById } from './styles';
@@ -158,8 +158,16 @@ export class CssWriter {
     else if (n.cornerRadius > 0 && (n.type === 'RECTANGLE' || n.type === 'FRAME')) add('border-radius', this.bound(n, 'cornerRadius', this.len(n.cornerRadius)));
 
     const stroke = n.strokes.find((s) => s.visible && s.type === 'SOLID');
-    if (stroke && n.strokeWeight > 0) {
-      const v = `${this.bound(n, 'strokeWeight', this.len(n.strokeWeight))} solid ${this.bound(n, 'stroke', cssColor(stroke.color, stroke.opacity))}`;
+    const sides = n.strokeSides.length === 4 && (n.type === 'RECTANGLE' || n.type === 'FRAME') ? n.strokeSides : null;
+    if (stroke && sides) {
+      if (sides.some((v) => v > 0)) {
+        add('border-style', n.dashPattern.length ? 'dashed' : 'solid', style(n.strokeStyle));
+        add('border-color', this.bound(n, 'stroke', cssColor(stroke.color, stroke.opacity)));
+        add('border-width', sides.map((v) => this.len(v)).join(' '), n.strokeAlign === 'INSIDE' ? undefined : 'contorno por lado fora da caixa');
+        add('box-sizing', 'border-box');
+      }
+    } else if (stroke && n.strokeWeight > 0) {
+      const v = `${this.bound(n, 'strokeWeight', this.len(n.strokeWeight))} ${n.dashPattern.length ? 'dashed' : 'solid'} ${this.bound(n, 'stroke', cssColor(stroke.color, stroke.opacity))}`;
       if (n.type === 'LINE') add('border-top', v, style(n.strokeStyle));
       else if (n.strokeAlign === 'OUTSIDE') add('outline', v, style(n.strokeStyle) ?? 'contorno por fora');
       else {
@@ -176,6 +184,7 @@ export class CssWriter {
     if (blur) add('filter', `blur(${this.len(blur.blur / 2)})`);
     const bg = fx.find((e) => e.type === 'BACKGROUND_BLUR');
     if (bg) add('backdrop-filter', `blur(${this.len(bg.blur / 2)})`);
+    if (n.blendMode !== 'PASS_THROUGH' && n.blendMode !== 'NORMAL') add('mix-blend-mode', BLEND_CSS[n.blendMode]);
 
     // Type.
     if (n.type === 'TEXT') {

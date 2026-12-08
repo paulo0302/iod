@@ -18,6 +18,8 @@ export const Icon = {
   polygon: () => <S><path d="M8 2.5 14 13H2z" /></S>,
   star: () => <S><path d="m8 2 1.8 3.8 4.2.6-3 2.9.7 4.1L8 11.5l-3.7 1.9.7-4.1-3-2.9 4.2-.6z" /></S>,
   text: () => <S><path d="M3 4V3h10v1M8 3v10M6 13h4" /></S>,
+  mask: () => <S><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" /><circle cx="8" cy="8" r="3" fill="currentColor" /></S>,
+  grid: () => <S><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M6.2 2.5v11M9.8 2.5v11" /></S>,
   group: () => <S><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" strokeDasharray="2 2" /></S>,
   page: () => <S><path d="M4 2h5l3 3v9H4z" /></S>,
   eye: () => <S><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z" /><circle cx="8" cy="8" r="1.8" /></S>,

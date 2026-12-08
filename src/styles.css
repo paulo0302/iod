@@ -2394,3 +2394,23 @@ select:hover {
 .plugin-modal.code-modal {
   overflow-y: auto;
 }
+
+/* Stroke details and layout grids */
+.stroke-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+.grid4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.btn.sides-btn {
+  height: 28px;
+}
+.btn.sides-btn.on {
+  background: var(--accent-soft, rgba(13, 153, 255, 0.15));
+  border-color: var(--accent, #0d99ff);
+}

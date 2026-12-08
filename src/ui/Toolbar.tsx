@@ -150,6 +150,17 @@ export function Toolbar({ onImage }: { onImage: () => void }) {
       {btn('TEXT', 'Texto (T)', <Icon.text />)}
       {btn('COMMENT', 'Comentário (C)', <Icon.comment />)}
       <BooleanTools />
+      {ed.selection.length > 0 && (
+        <button
+          className={'tool' + (ed.selectedNodes().every((n) => n.isMask) ? ' on' : '')}
+          title="Usar como máscara (Ctrl+Alt+M)"
+          aria-label="Usar como máscara"
+          aria-pressed={ed.selectedNodes().every((n) => n.isMask)}
+          onClick={() => ed.toggleMask()}
+        >
+          <Icon.mask />
+        </button>
+      )}
       {ed.canCreateComponent() && (
         <>
           <span className="tsep" />

@@ -256,3 +256,16 @@ Editor de design pessoal para desktop (Electron + React + Canvas).
 - **API:** o objeto `iod` lê a seleção e a página, cria, altera, remove e seleciona camadas, mostra avisos e abre um painel próprio (`iod.ui.show`) que conversa com o plugin por mensagens. Cada valor é conferido: tipos, cores `#rrggbb` e propriedades fora da lista voltam como erro com a explicação.
 - **Segurança:** cada plugin roda isolado (um worker dentro de um iframe em sandbox). Ele não acessa a internet, os arquivos, o armazenamento do IOD nem a janela do app; só mexe no documento pelas funções da API, e apenas na página aberta.
 - Uma execução se desfaz inteira com Ctrl+Z. Um plugin travado não congela o editor: **Parar** (no canto do canvas) ou o × do painel o encerra. Plugins não rodam no Dev Mode nem em versões antigas.
+
+## Etapa 6
+
+### Parte A — mesclagem, máscaras, contornos e grades
+
+- **Modo de mesclagem:** em Aparência, ao lado da opacidade: Atravessar, Normal, Escurecer, Multiplicar, Superexposição de cor, Clarear, Tela, Subexposição de cor, Soma, Sobrepor, Luz suave, Luz forte, Diferença, Exclusão, Matiz, Saturação, Cor e Luminosidade. Em grupos e frames, *Atravessar* deixa os filhos misturarem com o que está abaixo do grupo; *Normal* os mantém isolados. Sai também na exportação SVG e no CSS do Dev Mode (`mix-blend-mode`).
+- **Máscara:** selecione as camadas e use **Usar como máscara** (Ctrl+Alt+M ou o botão na barra inferior). Elas viram um "Grupo de máscara" e a camada de baixo passa a recortar, pela transparência, todas as camadas acima dela no mesmo grupo. A máscara não aparece, o grupo assume o tamanho dela e o painel de camadas a marca com um ícone próprio. Ctrl+Alt+M com a máscara selecionada a desfaz.
+- **Contornos:** abaixo da lista de contornos:
+  - pontas (retas, redondas, quadradas) para linhas e vetores;
+  - cantos (vivos, chanfrados, redondos);
+  - contorno sólido ou tracejado, com o tamanho do traço e do espaço.
+- **Por lado:** em retângulos e frames, **Por lado** dá uma espessura a cada lado (topo, direita, base, esquerda).
+- **Grade de layout:** em frames, adicione grades de colunas, linhas ou quadriculadas. Colunas e linhas têm quantidade, alinhamento (esticar, início, centro, fim), largura, espaçamento e margem, além de cor e opacidade. As grades só aparecem durante a edição e não são exportadas. Ctrl+Shift+4 (ou o menu de zoom) mostra e oculta todas.

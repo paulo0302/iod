@@ -16,6 +16,7 @@ import type { ExportFormat } from '../fileio';
 import { BOOLEANS } from './Toolbar';
 import { LocalVariables, VariablesSection } from './VariablesUI';
 import { PanelTabs, PrototypePanel } from './PrototypeUI';
+import { BlendSelect, LayoutGridsSection, StrokeDetails } from './AppearanceUI';
 
 /** Which colour or effect popover is open in the properties panel. */
 type Pop = { kind: 'paint'; prop: 'fills' | 'strokes'; index: number; anchor: HTMLElement } | { kind: 'effect'; index: number; anchor: HTMLElement };
@@ -385,6 +386,7 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
       <Section title="Aparência">
         <div className="grid2">
           <Num label={<Icon.opacity />} title="Opacidade" value={num('opacity')} scale={100} suffix="%" min={0} max={1} onCommit={(v, live) => set({ opacity: v }, live ? 'opacity' : undefined)} />
+          <BlendSelect nodes={nodes} />
           {only('RECTANGLE', 'FRAME') && <Num label={<Icon.radius />} title="Raio dos cantos" value={num('cornerRadius')} min={0} onCommit={(v, live) => set({ cornerRadius: v }, live ? 'radius' : undefined)} />}
         </div>
       </Section>
@@ -455,7 +457,9 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
                   <option value="OUTSIDE">Fora</option>
                 </select>
               )}
-              <Num label="≡" title="Espessura do contorno" value={num('strokeWeight')} min={0} max={500} onCommit={(v, live) => set({ strokeWeight: v }, live ? 'sw' : undefined)} />
+              {!nodes.every((n) => n.strokeSides.length === 4) && (
+                <Num label="≡" title="Espessura do contorno" value={num('strokeWeight')} min={0} max={500} onCommit={(v, live) => set({ strokeWeight: v }, live ? 'sw' : undefined)} />
+              )}
               {only('LINE') && (
                 <select aria-label="Ponta final" value={String(common(nodes, (n) => n.arrowEnd) ?? '')} onChange={(e) => set({ arrowEnd: e.target.value === 'true' })}>
                   <option value="false">Sem ponta</option>
@@ -464,10 +468,13 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
               )}
             </div>
           )}
+          {nodes.some((n) => n.strokes.length) && <StrokeDetails nodes={nodes} />}
         </>
       )}
 
       <Effects nodes={nodes} pop={pop} setPop={setPop} />
+
+      <LayoutGridsSection nodes={nodes} />
 
       <Section title="Exportar">
         <ExportRow scale={scale} setScale={setScale} fmt={fmt} setFmt={setFmt} label={one ? `Exportar ${one.name}` : `Exportar ${nodes.length} camadas`} onClick={() => onExport(ed.topSelection(), scale, fmt)} />

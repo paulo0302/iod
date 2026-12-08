@@ -173,7 +173,7 @@ function Layers() {
                 <span className="twisty" />
               )}
               <span className="ic">
-                {n.isComponent || n.isComponentSet ? <Icon.component /> : isInstance(n) ? <Icon.instance /> : <TypeIcon type={n.type} />}
+                {n.isMask ? <Icon.mask /> : n.isComponent || n.isComponentSet ? <Icon.component /> : isInstance(n) ? <Icon.instance /> : <TypeIcon type={n.type} />}
               </span>
               {editing === n.id ? (
                 <InlineName

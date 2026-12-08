@@ -1,10 +1,12 @@
 import { localMatrix } from '../doc/geom';
 import { DocStore } from '../doc/store';
-import { BLEND_CSS, BlendMode, IodNode, Paint } from '../doc/types';
+import { BLEND_CSS, BlendMode, IodNode, Paint, paintOrder } from '../doc/types';
+import { cachedOutline, isDrawStroke } from './brush';
 import { drawWithEffects, give, take } from './effects';
-import { imageNow } from './images';
-import { fillGradientPath, paintStyle } from './paint';
-import { fontCss, layoutText, shapePath } from './shapes';
+import { Picture, adjusted, imageNow } from './images';
+import { fillGradientPath, hexRgba, paintStyle } from './paint';
+import { shapePath } from './shapes';
+import { layoutText, styleFont, TextLayout } from './text';
 
 /** The canvas composite operation for a blend mode. */
 export const compositeOf = (b: BlendMode): GlobalCompositeOperation => (b === 'PLUS_LIGHTER' ? 'lighter' : b === 'PASS_THROUGH' || b === 'NORMAL' ? 'source-over' : (BLEND_CSS[b] as GlobalCompositeOperation));
@@ -48,6 +50,17 @@ function strokePath(ctx: CanvasRenderingContext2D, n: IodNode, path: Path2D) {
     return;
   }
   if (n.strokeWeight <= 0) return;
+  if (isDrawStroke(n)) {
+    // Brushes and width profiles: a filled outline.
+    const d = cachedOutline(n);
+    if (!d) return;
+    const outline = new Path2D(d);
+    for (const s of strokes) {
+      ctx.fillStyle = paintStyle(ctx, n, s)!;
+      ctx.fill(outline);
+    }
+    return;
+  }
   const open = n.type === 'LINE' || (n.type === 'VECTOR' && !n.closed);
   const align = open ? 'CENTER' : n.strokeAlign;
   ctx.save();
@@ -83,39 +96,93 @@ function strokePath(ctx: CanvasRenderingContext2D, n: IodNode, path: Path2D) {
 }
 
 function drawText(ctx: CanvasRenderingContext2D, n: IodNode) {
+  if (!n.text) return;
   const fills = n.fills.filter((f) => f.visible && f.type !== 'IMAGE');
-  if (!fills.length || !n.text) return;
-  const layout = layoutText(n);
-  ctx.font = fontCss(n);
-  ctx.textBaseline = 'middle';
-  for (const f of fills) {
-    ctx.fillStyle = paintStyle(ctx, n, f)!;
-    layout.lines.forEach((line, i) => {
-      const x = n.textAlign === 'CENTER' ? (n.w - line.width) / 2 : n.textAlign === 'RIGHT' ? n.w - line.width : 0;
-      ctx.fillText(line.text, x, i * layout.lineHeightPx + layout.lineHeightPx / 2);
-    });
+  drawTextLayout(ctx, layoutText(n), (style) => (style.color ? [hexRgba(style.color, style.colorOpacity)] : fills.map((f) => paintStyle(ctx, n, f)!)));
+}
+
+/** Draw laid-out text; `paints` gives the fill styles of a piece (none: not drawn). */
+export function drawTextLayout(ctx: CanvasRenderingContext2D, L: TextLayout, paints: (s: TextLayout['lines'][number]['segs'][number]['style']) => (string | CanvasGradient | CanvasPattern)[]) {
+  ctx.save();
+  ctx.textBaseline = 'alphabetic';
+  const deco = (style: TextLayout['lines'][number]['segs'][number]['style'], x: number, base: number, w: number) => {
+    if (style.textDecoration === 'NONE' || w <= 0) return;
+    const t = Math.max(1, style.fontSize / 14);
+    const y = style.textDecoration === 'UNDERLINE' ? base + style.fontSize * 0.12 : base - style.fontSize * 0.3;
+    ctx.fillRect(x, y - t / 2, w, t);
+  };
+  for (const l of L.lines) {
+    const base = L.offsetY + l.top + l.baseline;
+    const items: { text: string; x: number; w: number; style: typeof l.segs[number]['style']; gap: number }[] = l.segs.map((s) => ({ text: s.text, x: l.x + s.x, w: s.w + s.spaces * l.gap, style: s.style, gap: l.gap }));
+    if (l.marker) items.push({ text: l.marker.text, x: l.marker.x, w: 0, style: { ...l.marker.style, textDecoration: 'NONE' }, gap: 0 });
+    if (l.ellipsis) items.push({ text: '…', x: l.x + l.ellipsis.x, w: 0, style: l.ellipsis.style, gap: 0 });
+    for (const it of items) {
+      ctx.font = styleFont(it.style);
+      ctx.letterSpacing = `${it.style.letterSpacing}px`;
+      for (const p of paints(it.style)) {
+        ctx.fillStyle = p;
+        if (it.gap) {
+          // Justified: place each word, widening the spaces.
+          let x = it.x;
+          for (const part of it.text.split(/([ 	])/)) {
+            if (!part) continue;
+            if (part === ' ' || part === '	') x += ctx.measureText(part).width + it.gap;
+            else {
+              ctx.fillText(part, x, base);
+              x += ctx.measureText(part).width;
+            }
+          }
+        } else ctx.fillText(it.text, it.x, base);
+        // Decorations span the piece without its trailing spaces.
+        const trimmed = it.text.replace(/[ 	]+$/, '');
+        const w = trimmed.length === it.text.length ? it.w : it.w - (ctx.measureText(it.text.slice(trimmed.length)).width + (it.text.length - trimmed.length) * it.gap);
+        deco(it.style, it.x, base, w);
+      }
+    }
   }
+  ctx.restore();
 }
 
 /** Where an image of size iw×ih lands inside a w×h box. */
-export function imagePlacement(w: number, h: number, iw: number, ih: number, mode: Paint['scaleMode']) {
+export function imagePlacement(w: number, h: number, iw: number, ih: number, mode: Paint['scaleMode'], crop?: Paint['crop']) {
+  if (mode === 'CROP' && crop) return { x: crop[0] * w, y: crop[1] * h, w: crop[2] * w, h: crop[3] * h };
   const s = mode === 'FIT' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih);
   return { x: (w - iw * s) / 2, y: (h - ih * s) / 2, w: iw * s, h: ih * s };
 }
 
+/** A paint's picture as drawn: decoded, turned and adjusted. null while decoding. */
+export function paintPicture(store: DocStore, f: Paint): Picture | null {
+  const pic = f.imageRef ? imageNow(f.imageRef, store.doc.images[f.imageRef]) : null;
+  return pic && f.imageRef ? adjusted(f.imageRef, pic, f.imageRotation ?? 0, f.filters) : null;
+}
+
+/** Draw an image paint over a w×h box (already clipped by the caller). */
+export function drawPicture(ctx: CanvasRenderingContext2D, pic: Picture, f: Paint, w: number, h: number) {
+  if (f.scaleMode === 'TILE') {
+    const pat = ctx.createPattern(pic.src, 'repeat');
+    if (!pat) return;
+    const k = f.tileScale ?? 1;
+    pat.setTransform(new DOMMatrix().scale(k, k));
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, w, h);
+    return;
+  }
+  const r = imagePlacement(w, h, pic.w, pic.h, f.scaleMode, f.crop);
+  ctx.drawImage(pic.src, r.x, r.y, r.w, r.h);
+}
+
 function fillPaint(ctx: CanvasRenderingContext2D, store: DocStore, n: IodNode, path: Path2D, f: Paint) {
   if (f.type !== 'IMAGE') return fillGradientPath(ctx, n, path, f);
-  const img = f.imageRef ? imageNow(f.imageRef, store.doc.images[f.imageRef]) : null;
+  const pic = paintPicture(store, f);
   ctx.save();
   ctx.clip(path);
-  if (!img) {
+  if (!pic) {
     // Still decoding (or missing): a neutral placeholder.
     ctx.fillStyle = 'rgba(128,128,128,0.25)';
     ctx.fill(path);
   } else {
-    const r = imagePlacement(n.w, n.h, img.naturalWidth, img.naturalHeight, f.scaleMode);
     ctx.globalAlpha *= f.opacity;
-    ctx.drawImage(img, r.x, r.y, r.w, r.h);
+    drawPicture(ctx, pic, f, n.w, n.h);
   }
   ctx.restore();
 }
@@ -195,7 +262,7 @@ function drawContent(ctx: CanvasRenderingContext2D, store: DocStore, n: IodNode,
     if (n.type === 'FRAME' || n.type === 'SECTION') {
       ctx.save();
       if (n.clipsContent) ctx.clip(path);
-      drawChildren(ctx, store, n.children, opts);
+      drawChildren(ctx, store, paintOrder(n), opts);
       ctx.restore();
     }
     strokePath(ctx, n, path);

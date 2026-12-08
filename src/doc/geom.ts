@@ -1,5 +1,5 @@
 import { DocStore } from './store';
-import { IodNode, effectMargin } from './types';
+import { IodNode, effectMargin, strokeMargin } from './types';
 
 /** 2D affine matrix [a, b, c, d, e, f] (same layout as canvas setTransform). */
 export type M = [number, number, number, number, number, number];
@@ -92,7 +92,7 @@ export function visualBounds(store: DocStore, ids: string[]): Rect | null {
   const walk = (id: string) => {
     const n = store.get(id)!;
     if (!n.visible) return;
-    const m = effectMargin(n.effects);
+    const m = effectMargin(n.effects) + strokeMargin(n);
     if (m) {
       const r = worldBounds(store, id);
       pts.push({ x: r.x - m, y: r.y - m }, { x: r.x + r.w + m, y: r.y + r.h + m });

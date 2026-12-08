@@ -1,7 +1,7 @@
 // Dev Mode: a layer described as CSS. Each line keeps the value it shows and,
 // where the design ties it to one, the variable or style behind it.
 import { DocStore } from '../doc/store';
-import { BLEND_CSS, isBoard, Effect, FONT_STACK, IodNode, Paint } from '../doc/types';
+import { BLEND_CSS, isBoard, Effect, FONT_STACK, GridTrack, IodNode, Paint, flexTrack } from '../doc/types';
 import { radialRadius } from '../render/paint';
 import { isAutoLayout } from './layout';
 import { styleById } from './styles';
@@ -71,6 +71,8 @@ export class CssWriter {
         return `radial-gradient(${this.len(rr * n.w)} ${this.len(rr * n.h)} at ${r2(h[0] * 100)}% ${r2(h[1] * 100)}%, ${this.stops(p, (t) => t * 100)})`;
       }
       case 'IMAGE':
+        if (p.scaleMode === 'TILE') return `url(${cssVarName(n.name)}.png) 0 0 / ${r2((p.tileScale ?? 1) * 100)}% repeat`;
+        if (p.scaleMode === 'CROP' && p.crop) return `url(${cssVarName(n.name)}.png) ${this.len(p.crop[0] * n.w)} ${this.len(p.crop[1] * n.h)} / ${this.len(p.crop[2] * n.w)} ${this.len(p.crop[3] * n.h)} no-repeat`;
         return `url(${cssVarName(n.name)}.png) center / ${p.scaleMode === 'FIT' ? 'contain' : 'cover'} no-repeat`;
     }
   }
@@ -111,8 +113,24 @@ export class CssWriter {
     // Size and place.
     const fill = (axis: 'H' | 'V') => inFlow && (axis === 'H' ? n.sizingH : n.sizingV) === 'FILL';
     const mainH = parent?.layoutMode === 'HORIZONTAL';
+    const inGrid = inFlow && parent?.layoutMode === 'GRID';
     if (n.type === 'LINE') add('width', this.bound(n, 'w', this.len(n.w)));
-    else {
+    else if (inGrid) {
+      // A grid cell: stretch to fill it, or sit at its alignment.
+      const self = { MIN: 'start', CENTER: 'center', MAX: 'end' } as const;
+      if (fill('H')) add('justify-self', 'stretch');
+      else {
+        add('width', this.bound(n, 'w', this.len(n.w)));
+        if (n.gridAlignH !== 'MIN') add('justify-self', self[n.gridAlignH]);
+      }
+      if (fill('V')) add('align-self', 'stretch');
+      else {
+        add('height', this.bound(n, 'h', this.len(n.h)));
+        if (n.gridAlignV !== 'MIN') add('align-self', self[n.gridAlignV]);
+      }
+      if (n.gridCol != null || n.gridColSpan > 1) add('grid-column', n.gridCol != null ? `${n.gridCol + 1}${n.gridColSpan > 1 ? ` / span ${n.gridColSpan}` : ''}` : `span ${n.gridColSpan}`);
+      if (n.gridRow != null || n.gridRowSpan > 1) add('grid-row', n.gridRow != null ? `${n.gridRow + 1}${n.gridRowSpan > 1 ? ` / span ${n.gridRowSpan}` : ''}` : `span ${n.gridRowSpan}`);
+    } else {
       if (fill('H')) mainH ? add('flex', '1 0 0') : add('align-self', 'stretch');
       else add('width', this.bound(n, 'w', this.len(n.w)), n.sizingH === 'HUG' ? 'abraça o conteúdo' : undefined);
       if (fill('V')) !mainH ? add('flex', '1 0 0') : add('align-self', 'stretch');
@@ -123,16 +141,33 @@ export class CssWriter {
       add('left', this.len(n.x));
       add('top', this.len(n.y));
     } else if (n.type === 'FRAME' && n.children.length && !isAutoLayout(n)) add('position', 'relative');
+    if (n.minW != null) add('min-width', this.len(n.minW));
+    if (n.maxW != null) add('max-width', this.len(n.maxW));
+    if (n.minH != null) add('min-height', this.len(n.minH));
+    if (n.maxH != null) add('max-height', this.len(n.maxH));
     if (n.rotation) add('transform', `rotate(${r2(n.rotation)}deg)`);
 
     // Auto layout.
     if (isAutoLayout(n)) {
-      const align = { MIN: 'flex-start', CENTER: 'center', MAX: 'flex-end' } as const;
-      add('display', 'flex');
-      add('flex-direction', n.layoutMode === 'HORIZONTAL' ? 'row' : 'column');
-      add('justify-content', n.spaceBetween ? 'space-between' : align[n.primaryAlign]);
-      add('align-items', align[n.counterAlign]);
-      if (!n.spaceBetween && n.itemSpacing) add('gap', this.bound(n, 'itemSpacing', this.len(n.itemSpacing)));
+      const align = { MIN: 'flex-start', CENTER: 'center', MAX: 'flex-end', BASELINE: 'baseline' } as const;
+      if (n.layoutMode === 'GRID') {
+        const track = (t: GridTrack) => (t.size === 'FIXED' ? this.len(t.value) : t.size === 'HUG' ? 'auto' : `${r2(t.value)}fr`);
+        add('display', 'grid');
+        add('grid-template-columns', (n.gridColumns.length ? n.gridColumns : [flexTrack()]).map(track).join(' '));
+        add('grid-template-rows', (n.gridRows.length ? n.gridRows : [flexTrack()]).map(track).join(' '));
+        if (n.counterSpacing || n.itemSpacing) add('gap', `${this.len(n.counterSpacing)} ${this.bound(n, 'itemSpacing', this.len(n.itemSpacing))}`);
+      } else {
+        const wrap = n.layoutMode === 'HORIZONTAL' && n.layoutWrap;
+        add('display', 'flex');
+        add('flex-direction', n.layoutMode === 'HORIZONTAL' ? 'row' : 'column');
+        if (wrap) add('flex-wrap', 'wrap');
+        add('justify-content', n.spaceBetween ? 'space-between' : align[n.primaryAlign]);
+        add('align-items', align[n.layoutMode === 'VERTICAL' && n.counterAlign === 'BASELINE' ? 'MIN' : n.counterAlign]);
+        if (wrap) add('align-content', n.counterSpaceBetween ? 'space-between' : align[n.counterAlign === 'BASELINE' ? 'MIN' : n.counterAlign]);
+        if (wrap && (n.counterSpacing || (!n.spaceBetween && n.itemSpacing))) add('gap', `${n.counterSpaceBetween ? '0' : this.len(n.counterSpacing)} ${n.spaceBetween ? '0' : this.bound(n, 'itemSpacing', this.len(n.itemSpacing))}`);
+        else if (!n.spaceBetween && n.itemSpacing) add('gap', this.bound(n, 'itemSpacing', this.len(n.itemSpacing)));
+      }
+      if (n.reverseZ) add('isolation', 'isolate', 'o primeiro item fica por cima: use z-index decrescente nos filhos');
       const pad = [n.paddingTop, n.paddingRight, n.paddingBottom, n.paddingLeft];
       if (pad.some((v) => v)) {
         const anyBound = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].some((k) => n.varBindings[k]);
@@ -193,7 +228,29 @@ export class CssWriter {
       add('font-size', this.bound(n, 'fontSize', this.len(n.fontSize)));
       add('font-weight', String(n.fontWeight));
       add('line-height', this.len(n.lineHeight * n.fontSize), `${r2(n.lineHeight * 100)}%`);
-      if (n.textAlign !== 'LEFT') add('text-align', n.textAlign.toLowerCase());
+      if (n.italic) add('font-style', 'italic');
+      if (n.letterSpacing) add('letter-spacing', this.len(n.letterSpacing));
+      if (n.textAlign !== 'LEFT') add('text-align', n.textAlign === 'JUSTIFIED' ? 'justify' : n.textAlign.toLowerCase());
+      if (n.textDecoration !== 'NONE') add('text-decoration', n.textDecoration === 'UNDERLINE' ? 'underline' : 'line-through');
+      if (n.textCase !== 'ORIGINAL') add('text-transform', n.textCase === 'UPPER' ? 'uppercase' : n.textCase === 'LOWER' ? 'lowercase' : 'capitalize');
+      if (n.paragraphSpacing) add('margin-block-end', this.len(n.paragraphSpacing), 'espaço entre parágrafos');
+      if (n.listType !== 'NONE') add('list-style-type', n.listType === 'BULLET' ? 'disc' : 'decimal', 'em <ul>/<ol>');
+      if (n.textAutoResize === 'NONE' && n.textAlignVertical !== 'TOP') {
+        add('display', 'flex');
+        add('align-items', n.textAlignVertical === 'CENTER' ? 'center' : 'flex-end');
+      }
+      if (n.textTruncate) {
+        add('overflow', 'hidden');
+        if (n.maxLines > 1) {
+          add('display', '-webkit-box');
+          add('-webkit-line-clamp', String(n.maxLines));
+          add('-webkit-box-orient', 'vertical');
+        } else {
+          add('white-space', 'nowrap');
+          add('text-overflow', 'ellipsis');
+        }
+      }
+      if (n.runs.length) out.push({ prop: '', value: '', note: `${n.runs.length} trecho${n.runs.length === 1 ? '' : 's'} com estilo próprio (use <span>)` });
     }
     if (n.type === 'VECTOR' || n.type === 'BOOLEAN' || n.type === 'POLYGON' || n.type === 'STAR') out.unshift({ prop: '', value: '', note: 'forma vetorial: exporte como SVG' });
     return out;

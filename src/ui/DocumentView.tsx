@@ -34,7 +34,7 @@ function pickImageFiles(): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/png,image/jpeg,image/gif,image/webp';
+    input.accept = 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm';
     input.multiple = true;
     input.onchange = () => resolve([...(input.files ?? [])]);
     input.click();
@@ -68,6 +68,7 @@ export function DocumentView(props: {
   const viewRef = useRef(view);
   viewRef.current = view;
 
+  editor.say = say;
   const plugins = usePlugins(editor, say);
   const pluginsRef = useRef(plugins);
   pluginsRef.current = plugins;
@@ -167,7 +168,7 @@ export function DocumentView(props: {
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       if (isTyping(e.target) || viewRef.current.readOnly) return;
-      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/') || f.type === 'video/mp4' || f.type === 'video/webm');
       e.preventDefault();
       if (files.length) void insertFiles(files);
       else editor.paste();

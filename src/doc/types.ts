@@ -29,7 +29,24 @@ export interface VContour {
 
 export type ShapeTool = 'RECTANGLE' | 'ELLIPSE' | 'LINE' | 'ARROW' | 'POLYGON' | 'STAR';
 
-export type ImageScaleMode = 'FILL' | 'FIT';
+/** Cover the box, fit inside it, a free crop, or repeat. */
+export type ImageScaleMode = 'FILL' | 'FIT' | 'CROP' | 'TILE';
+export const SCALE_MODES: readonly ImageScaleMode[] = ['FILL', 'FIT', 'CROP', 'TILE'];
+/** Image adjustments, each from -1 to 1 (0 = unchanged). */
+export interface ImageFilters {
+  exposure: number;
+  contrast: number;
+  saturation: number;
+  temperature: number;
+  tint: number;
+  highlights: number;
+  shadows: number;
+}
+export const FILTER_KEYS = ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows'] as const satisfies readonly (keyof ImageFilters)[];
+export const noFilters = (): ImageFilters => ({ exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 });
+export const hasFilters = (f: ImageFilters | undefined) => !!f && FILTER_KEYS.some((k) => f[k] !== 0);
+/** A video's bytes are kept like an image's; this tells them apart. */
+export const isVideoUrl = (url: string | undefined) => !!url && url.startsWith('data:video/');
 export type PaintType = 'SOLID' | 'GRADIENT_LINEAR' | 'GRADIENT_RADIAL' | 'IMAGE';
 export const isGradient = (p: Paint) => p.type === 'GRADIENT_LINEAR' || p.type === 'GRADIENT_RADIAL';
 
@@ -52,6 +69,14 @@ export interface Paint {
   visible: boolean;
   imageRef?: string; // IMAGE: key into IodDocument.images
   scaleMode?: ImageScaleMode; // IMAGE
+  /** IMAGE: quarter turns of the picture (0, 90, 180, 270). */
+  imageRotation?: number;
+  /** IMAGE (CROP): where the whole picture sits, as fractions of the box: x, y, width, height. */
+  crop?: [number, number, number, number];
+  /** IMAGE (TILE): size of one tile as a fraction of the picture's own size. */
+  tileScale?: number;
+  /** IMAGE: adjustments. */
+  filters?: ImageFilters;
   stops?: ColorStop[]; // GRADIENT_*: sorted by pos, at least two
   handles?: [number, number, number, number]; // GRADIENT_*: x1, y1, x2, y2
 }
@@ -91,6 +116,13 @@ export type StrokeCap = 'NONE' | 'ROUND' | 'SQUARE';
 /** How stroke corners look. */
 export type StrokeJoin = 'MITER' | 'BEVEL' | 'ROUND';
 export const STROKE_CAPS: StrokeCap[] = ['NONE', 'ROUND', 'SQUARE'];
+/** Draw-mode brush of a vector or line stroke. */
+export type BrushType = 'NONE' | 'ROUGH' | 'CALLIGRAPHY' | 'SCATTER';
+export const BRUSHES: BrushType[] = ['NONE', 'ROUGH', 'CALLIGRAPHY', 'SCATTER'];
+/** Most width-profile stops kept on a stroke. */
+export const MAX_WIDTH_STOPS = 64;
+/** Width-profile multipliers are kept between 0 and this. */
+export const MAX_WIDTH_FACTOR = 3;
 export const STROKE_JOINS: StrokeJoin[] = ['MITER', 'BEVEL', 'ROUND'];
 
 /**
@@ -203,15 +235,62 @@ function parseGrid(x: unknown): LayoutGrid | null {
   };
 }
 
-/** Auto layout (frames): children flow in a row or column. */
-export type LayoutMode = 'NONE' | 'HORIZONTAL' | 'VERTICAL';
+/** Auto layout (frames): children flow in a row or column, or sit in grid cells. */
+export type LayoutMode = 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'GRID';
 export type LayoutAlign = 'MIN' | 'CENTER' | 'MAX';
+/** Across a row: also by the first text baseline. */
+export type CounterAlign = LayoutAlign | 'BASELINE';
+/** A grid row or column: a share of the free space, a set size, or the size of its content. */
+export interface GridTrack {
+  size: 'FLEX' | 'FIXED' | 'HUG';
+  /** FLEX: weight (like CSS fr); FIXED: size in px; HUG: unused. */
+  value: number;
+}
+export const MAX_GRID_TRACKS = 50;
+export const flexTrack = (): GridTrack => ({ size: 'FLEX', value: 1 });
 /** How a layer's width or height is decided: as set, from its content, or from its auto layout parent. */
 export type Sizing = 'FIXED' | 'HUG' | 'FILL';
 /** How a child follows when its (non auto layout) frame is resized. */
 export type Constraint = 'MIN' | 'MAX' | 'CENTER' | 'STRETCH' | 'SCALE';
-export type TextAlign = 'LEFT' | 'CENTER' | 'RIGHT';
-export type TextAutoResize = 'WIDTH_AND_HEIGHT' | 'HEIGHT';
+export type TextAlign = 'LEFT' | 'CENTER' | 'RIGHT' | 'JUSTIFIED';
+/** Width and height follow the text, only the height does, or the box is fixed. */
+export type TextAutoResize = 'WIDTH_AND_HEIGHT' | 'HEIGHT' | 'NONE';
+export type TextAlignV = 'TOP' | 'CENTER' | 'BOTTOM';
+export type TextCase = 'ORIGINAL' | 'UPPER' | 'LOWER' | 'TITLE';
+export type TextDecoration = 'NONE' | 'UNDERLINE' | 'STRIKETHROUGH';
+export type ListType = 'NONE' | 'BULLET' | 'NUMBER';
+export const TEXT_ALIGNS: readonly TextAlign[] = ['LEFT', 'CENTER', 'RIGHT', 'JUSTIFIED'];
+export const TEXT_ALIGNS_V: readonly TextAlignV[] = ['TOP', 'CENTER', 'BOTTOM'];
+export const TEXT_CASES: readonly TextCase[] = ['ORIGINAL', 'UPPER', 'LOWER', 'TITLE'];
+export const TEXT_DECORATIONS: readonly TextDecoration[] = ['NONE', 'UNDERLINE', 'STRIKETHROUGH'];
+export const LIST_TYPES: readonly ListType[] = ['NONE', 'BULLET', 'NUMBER'];
+
+/** Character styles a stretch of text can set over its layer's own. */
+export interface RunStyle {
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  italic: boolean;
+  letterSpacing: number;
+  textDecoration: TextDecoration;
+  textCase: TextCase;
+  /** Solid colour of the stretch ('' = the layer's fills). */
+  color: string;
+  colorOpacity: number;
+  /** Paragraph list; read from the paragraph's first character. */
+  listType: ListType;
+}
+export const RUN_KEYS = ['fontFamily', 'fontSize', 'fontWeight', 'italic', 'letterSpacing', 'textDecoration', 'textCase', 'color', 'colorOpacity', 'listType'] as const satisfies readonly (keyof RunStyle)[];
+/** A stretch [start, end) of a text layer's characters with its own styles. */
+export interface TextRun {
+  start: number;
+  end: number;
+  style: Partial<RunStyle>;
+}
+export const MAX_RUNS = 5000;
+export const MAX_FONT_NAME = 100;
+/** A font family name as stored: no characters that could break out of CSS. */
+export const cleanFamily = (f: string) => f.replace(/["'\\;{}<>]/g, '').trim().slice(0, MAX_FONT_NAME);
 
 export interface IodNode {
   id: string;
@@ -255,7 +334,33 @@ export interface IodNode {
   paddingBottom: number;
   paddingLeft: number;
   primaryAlign: LayoutAlign;
-  counterAlign: LayoutAlign;
+  counterAlign: CounterAlign;
+  /** HORIZONTAL: items that don't fit move to a new line. */
+  layoutWrap: boolean;
+  /** Space between wrapped lines, or between grid rows. */
+  counterSpacing: number;
+  /** Wrapped lines spread over the height ("Auto" spacing between lines). */
+  counterSpaceBetween: boolean;
+  /** Padding also leaves room for the frame's stroke, and children's strokes take space. */
+  strokesIncluded: boolean;
+  /** The first item is drawn on top (later items go under it). */
+  reverseZ: boolean;
+  /** GRID: columns and rows. */
+  gridColumns: GridTrack[];
+  gridRows: GridTrack[];
+  // Any layer
+  /** Limits on width and height inside auto layout (null: none). */
+  minW: number | null;
+  maxW: number | null;
+  minH: number | null;
+  maxH: number | null;
+  /** Inside a grid: its cell (null: placed automatically), how many cells it spans and its place in them. */
+  gridRow: number | null;
+  gridCol: number | null;
+  gridRowSpan: number;
+  gridColSpan: number;
+  gridAlignH: LayoutAlign;
+  gridAlignV: LayoutAlign;
   // Any layer
   sizingH: Sizing;
   sizingV: Sizing;
@@ -268,6 +373,10 @@ export interface IodNode {
   innerRadius: number; // STAR, 0..1
   // LINE
   arrowEnd: boolean;
+  /** VECTOR / LINE: Draw-mode brush ('NONE': a plain stroke). */
+  brush: BrushType;
+  /** VECTOR / LINE: stroke width multipliers evenly spaced along the stroke ([] = uniform). */
+  strokeWidths: number[];
   // VECTOR
   points: VPoint[];
   closed: boolean;
@@ -285,6 +394,21 @@ export interface IodNode {
   lineHeight: number; // multiple of font size
   textAlign: TextAlign;
   textAutoResize: TextAutoResize;
+  textAlignVertical: TextAlignV;
+  italic: boolean;
+  /** Extra space between characters, in px. */
+  letterSpacing: number;
+  /** Extra space after each paragraph, in px. */
+  paragraphSpacing: number;
+  textDecoration: TextDecoration;
+  textCase: TextCase;
+  listType: ListType;
+  /** End the visible text with "…" when it does not fit (fixed box or line limit). */
+  textTruncate: boolean;
+  /** Most lines shown when truncating (0 = as many as fit). */
+  maxLines: number;
+  /** Stretches with their own character styles. */
+  runs: TextRun[];
   // Components (FRAME)
   /** A main component: its instances mirror it. */
   isComponent: boolean;
@@ -618,6 +742,24 @@ export function effectMargin(effects: Effect[]): number {
   return Math.ceil(m);
 }
 
+/** Children in drawing order (last on top); auto layout frames can stack the first on top. */
+export const paintOrder = (n: IodNode): string[] => (n.reverseZ && n.type === 'FRAME' && n.layoutMode !== 'NONE' ? [...n.children].reverse() : n.children);
+
+/** How far a layer's stroke reaches outside its box (brushes and width profiles included). */
+export function strokeMargin(n: IodNode): number {
+  if (!n.strokes.some((s) => s.visible) || n.type === 'TEXT' || n.type === 'GROUP') return 0;
+  const weight = n.strokeSides.length === 4 ? Math.max(...n.strokeSides) : n.strokeWeight;
+  if (weight <= 0) return 0;
+  const open = n.type === 'LINE' || (n.type === 'VECTOR' && !n.closed);
+  if (n.type === 'VECTOR' || n.type === 'LINE') {
+    const widest = n.strokeWidths.length >= 2 ? Math.max(...n.strokeWidths) : 1;
+    const brush = n.brush === 'ROUGH' ? 1.35 : n.brush === 'SCATTER' ? 2 : 1;
+    const arrow = n.type === 'LINE' && n.arrowEnd ? Math.max(8, weight * 4) * 0.6 : 0;
+    return Math.ceil(Math.max(arrow, (weight / 2) * widest * brush));
+  }
+  return Math.ceil(open || n.strokeAlign === 'CENTER' ? weight / 2 : n.strokeAlign === 'OUTSIDE' ? weight : 0);
+}
+
 export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode {
   const base: IodNode = {
     id: newId(),
@@ -656,6 +798,23 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     paddingLeft: 10,
     primaryAlign: 'MIN',
     counterAlign: 'MIN',
+    layoutWrap: false,
+    counterSpacing: 10,
+    counterSpaceBetween: false,
+    strokesIncluded: false,
+    reverseZ: false,
+    gridColumns: [],
+    gridRows: [],
+    minW: null,
+    maxW: null,
+    minH: null,
+    maxH: null,
+    gridRow: null,
+    gridCol: null,
+    gridRowSpan: 1,
+    gridColSpan: 1,
+    gridAlignH: 'MIN',
+    gridAlignV: 'MIN',
     sizingH: type === 'TEXT' ? 'HUG' : 'FIXED',
     sizingV: type === 'TEXT' ? 'HUG' : 'FIXED',
     layoutAbsolute: false,
@@ -664,6 +823,8 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     pointCount: type === 'STAR' ? 5 : 3,
     innerRadius: 0.38,
     arrowEnd: false,
+    brush: 'NONE',
+    strokeWidths: [],
     points: [],
     closed: false,
     contours: [],
@@ -676,6 +837,16 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     lineHeight: 1.25,
     textAlign: 'LEFT',
     textAutoResize: 'WIDTH_AND_HEIGHT',
+    textAlignVertical: 'TOP',
+    italic: false,
+    letterSpacing: 0,
+    paragraphSpacing: 0,
+    textDecoration: 'NONE',
+    textCase: 'ORIGINAL',
+    listType: 'NONE',
+    textTruncate: false,
+    maxLines: 0,
+    runs: [],
     isComponent: false,
     componentId: '',
     sourceId: '',
@@ -715,11 +886,51 @@ export function createDocument(): IodDocument {
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const IMAGE_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
+const IMAGE_URL = /^data:(image\/(png|jpeg|gif|webp)|video\/(mp4|webm));base64,[A-Za-z0-9+/=]+$/;
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 const oneOf = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
+
+/** Text runs from a file: in range, in order, without overlaps, each style value checked. */
+function parseRuns(raw: unknown[], len: number): TextRun[] {
+  const out: TextRun[] = [];
+  let at = 0;
+  for (const r of raw.slice(0, MAX_RUNS) as Partial<TextRun>[]) {
+    if (!r || typeof r !== 'object' || !r.style || typeof r.style !== 'object') continue;
+    const start = Math.max(at, Math.round(num(r.start, -1)));
+    const end = Math.min(len, Math.round(num(r.end, -1)));
+    if (!(start >= 0 && end > start)) continue;
+    const s = r.style as Record<string, unknown>;
+    const style: Partial<RunStyle> = {};
+    if (typeof s.fontFamily === 'string' && cleanFamily(s.fontFamily)) style.fontFamily = cleanFamily(s.fontFamily);
+    if (typeof s.fontSize === 'number' && Number.isFinite(s.fontSize)) style.fontSize = Math.min(5000, Math.max(1, s.fontSize));
+    if (typeof s.fontWeight === 'number' && Number.isFinite(s.fontWeight)) style.fontWeight = Math.min(900, Math.max(100, Math.round(s.fontWeight / 100) * 100));
+    if (typeof s.italic === 'boolean') style.italic = s.italic;
+    if (typeof s.letterSpacing === 'number' && Number.isFinite(s.letterSpacing)) style.letterSpacing = Math.min(1000, Math.max(-1000, s.letterSpacing));
+    if (TEXT_DECORATIONS.includes(s.textDecoration as TextDecoration)) style.textDecoration = s.textDecoration as TextDecoration;
+    if (TEXT_CASES.includes(s.textCase as TextCase)) style.textCase = s.textCase as TextCase;
+    if (typeof s.color === 'string' && HEX.test(s.color)) style.color = s.color.toLowerCase();
+    if (typeof s.colorOpacity === 'number' && Number.isFinite(s.colorOpacity)) style.colorOpacity = Math.min(1, Math.max(0, s.colorOpacity));
+    if (LIST_TYPES.includes(s.listType as ListType)) style.listType = s.listType as ListType;
+    if (!Object.keys(style).length) continue;
+    out.push({ start, end, style });
+    at = end;
+  }
+  return out;
+}
 const ALIGNS: LayoutAlign[] = ['MIN', 'CENTER', 'MAX'];
+const COUNTER_ALIGNS: CounterAlign[] = ['MIN', 'CENTER', 'MAX', 'BASELINE'];
+const TRACK_SIZES: GridTrack['size'][] = ['FLEX', 'FIXED', 'HUG'];
+function parseTracks(v: unknown): GridTrack[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .slice(0, MAX_GRID_TRACKS)
+    .filter((t): t is GridTrack => !!t && typeof t === 'object')
+    .map((t) => ({ size: oneOf(t.size, TRACK_SIZES, 'FLEX'), value: Math.min(1e4, Math.max(0, num(t.value, 1))) }));
+}
+const limit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(1e5, v) : null);
+const cell = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < MAX_GRID_TRACKS ? v : null);
+const span = (v: unknown) => Math.min(MAX_GRID_TRACKS, Math.max(1, Math.round(num(v, 1))));
 const SIZINGS: Sizing[] = ['FIXED', 'HUG', 'FILL'];
 const CONSTRAINTS: Constraint[] = ['MIN', 'MAX', 'CENTER', 'STRETCH', 'SCALE'];
 const BOOLEAN_OPS: BooleanOp[] = ['UNION', 'SUBTRACT', 'INTERSECT', 'EXCLUDE'];
@@ -734,7 +945,20 @@ function parsePaint(x: Paint | null | undefined, images: Record<string, string>)
   const base: Paint = { type, color: x.color, opacity: unit(x.opacity, 1), visible: x.visible !== false };
   if (type === 'IMAGE') {
     if (typeof x.imageRef !== 'string' || !(x.imageRef in images)) return null;
-    return { ...base, imageRef: x.imageRef, scaleMode: x.scaleMode === 'FIT' ? 'FIT' : 'FILL' };
+    const p: Paint = { ...base, imageRef: x.imageRef, scaleMode: oneOf(x.scaleMode, SCALE_MODES, 'FILL') };
+    const rot = Math.round(num(x.imageRotation, 0) / 90) * 90;
+    if (rot % 360) p.imageRotation = ((rot % 360) + 360) % 360;
+    if (Array.isArray(x.crop) && x.crop.length === 4 && x.crop.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      const [cx, cy, cw, ch] = x.crop.map((v) => Math.min(1000, Math.max(-1000, v)));
+      if (cw > 0.001 && ch > 0.001) p.crop = [cx, cy, cw, ch];
+    }
+    if (typeof x.tileScale === 'number' && Number.isFinite(x.tileScale)) p.tileScale = Math.min(100, Math.max(0.01, x.tileScale));
+    if (x.filters && typeof x.filters === 'object') {
+      const fl = noFilters();
+      for (const k of FILTER_KEYS) fl[k] = Math.min(1, Math.max(-1, num((x.filters as unknown as Record<string, unknown>)[k], 0)));
+      if (hasFilters(fl)) p.filters = fl;
+    }
+    return p;
   }
   if (type === 'SOLID') return base;
   const stops = (Array.isArray(x.stops) ? x.stops : [])
@@ -782,7 +1006,7 @@ function parseStyle(x: Style | null | undefined, images: Record<string, string>)
     type: x.type,
     paints: x.type === 'PAINT' && Array.isArray(x.paints) ? x.paints.map((p) => parsePaint(p, images)).filter((p): p is Paint => !!p) : [],
     font: {
-      fontFamily: typeof f.fontFamily === 'string' && f.fontFamily in FONT_STACK ? f.fontFamily : DEFAULT_FONT,
+      fontFamily: typeof f.fontFamily === 'string' && cleanFamily(f.fontFamily) ? cleanFamily(f.fontFamily) : DEFAULT_FONT,
       fontSize: Math.max(1, num(f.fontSize, 16)),
       fontWeight: Math.min(900, Math.max(100, num(f.fontWeight, 400))),
       lineHeight: Math.max(0.5, num(f.lineHeight, 1.25)),
@@ -877,7 +1101,24 @@ export function parseDocument(raw: unknown): IodDocument {
       layoutGrids: n.type === 'FRAME' && Array.isArray(n.layoutGrids) ? n.layoutGrids.map(parseGrid).filter((g): g is LayoutGrid => !!g).slice(0, MAX_GRIDS) : [],
       cornerRadius: Math.max(0, num(n.cornerRadius, 0)),
       clipsContent: !!n.clipsContent,
-      layoutMode: n.type === 'FRAME' && ['HORIZONTAL', 'VERTICAL'].includes(n.layoutMode) ? n.layoutMode : 'NONE',
+      layoutMode: n.type === 'FRAME' && ['HORIZONTAL', 'VERTICAL', 'GRID'].includes(n.layoutMode) ? n.layoutMode : 'NONE',
+      layoutWrap: !!n.layoutWrap,
+      counterSpacing: Math.min(1e4, Math.max(-1e4, num(n.counterSpacing, 10))),
+      counterSpaceBetween: !!n.counterSpaceBetween,
+      strokesIncluded: !!n.strokesIncluded,
+      reverseZ: !!n.reverseZ,
+      gridColumns: n.type === 'FRAME' ? parseTracks(n.gridColumns) : [],
+      gridRows: n.type === 'FRAME' ? parseTracks(n.gridRows) : [],
+      minW: limit(n.minW),
+      maxW: limit(n.maxW),
+      minH: limit(n.minH),
+      maxH: limit(n.maxH),
+      gridRow: cell(n.gridRow),
+      gridCol: cell(n.gridCol),
+      gridRowSpan: span(n.gridRowSpan),
+      gridColSpan: span(n.gridColSpan),
+      gridAlignH: oneOf(n.gridAlignH, ALIGNS, 'MIN'),
+      gridAlignV: oneOf(n.gridAlignV, ALIGNS, 'MIN'),
       itemSpacing: Math.min(1e4, Math.max(-1e4, num(n.itemSpacing, 10))),
       spaceBetween: !!n.spaceBetween,
       paddingTop: Math.min(1e4, Math.max(0, num(n.paddingTop, 10))),
@@ -885,7 +1126,7 @@ export function parseDocument(raw: unknown): IodDocument {
       paddingBottom: Math.min(1e4, Math.max(0, num(n.paddingBottom, 10))),
       paddingLeft: Math.min(1e4, Math.max(0, num(n.paddingLeft, 10))),
       primaryAlign: oneOf(n.primaryAlign, ALIGNS, 'MIN'),
-      counterAlign: oneOf(n.counterAlign, ALIGNS, 'MIN'),
+      counterAlign: oneOf(n.counterAlign, COUNTER_ALIGNS, 'MIN'),
       sizingH: oneOf(n.sizingH, SIZINGS, def.sizingH),
       sizingV: oneOf(n.sizingV, SIZINGS, def.sizingV),
       layoutAbsolute: !!n.layoutAbsolute,
@@ -895,6 +1136,8 @@ export function parseDocument(raw: unknown): IodDocument {
       pointCount: Math.min(60, Math.max(3, Math.round(num(n.pointCount, def.pointCount)))),
       innerRadius: Math.min(1, Math.max(0.01, num(n.innerRadius, def.innerRadius))),
       arrowEnd: !!n.arrowEnd,
+      brush: oneOf(n.brush, BRUSHES, 'NONE'),
+      strokeWidths: Array.isArray(n.strokeWidths) && n.strokeWidths.length >= 2 ? n.strokeWidths.slice(0, MAX_WIDTH_STOPS).map((v) => Math.min(MAX_WIDTH_FACTOR, Math.max(0, num(v, 1)))) : [],
       points: n.type === 'VECTOR' ? points : [],
       closed: !!n.closed,
       contours:
@@ -904,12 +1147,22 @@ export function parseDocument(raw: unknown): IodDocument {
       booleanOp: oneOf(n.booleanOp, BOOLEAN_OPS, 'UNION'),
       booleanPath: n.type === 'BOOLEAN' && typeof n.booleanPath === 'string' && PATH_DATA.test(n.booleanPath) ? n.booleanPath : '',
       text: typeof n.text === 'string' ? n.text : '',
-      fontFamily: typeof n.fontFamily === 'string' && n.fontFamily in FONT_STACK ? n.fontFamily : DEFAULT_FONT,
+      fontFamily: typeof n.fontFamily === 'string' && cleanFamily(n.fontFamily) ? cleanFamily(n.fontFamily) : DEFAULT_FONT,
       fontSize: Math.max(1, num(n.fontSize, 16)),
       fontWeight: Math.min(900, Math.max(100, num(n.fontWeight, 400))),
       lineHeight: Math.max(0.5, num(n.lineHeight, 1.25)),
-      textAlign: ['LEFT', 'CENTER', 'RIGHT'].includes(n.textAlign) ? n.textAlign : 'LEFT',
-      textAutoResize: n.textAutoResize === 'HEIGHT' ? 'HEIGHT' : 'WIDTH_AND_HEIGHT',
+      textAlign: oneOf(n.textAlign, TEXT_ALIGNS, 'LEFT'),
+      textAutoResize: n.textAutoResize === 'HEIGHT' || n.textAutoResize === 'NONE' ? n.textAutoResize : 'WIDTH_AND_HEIGHT',
+      textAlignVertical: oneOf(n.textAlignVertical, TEXT_ALIGNS_V, 'TOP'),
+      italic: n.italic === true,
+      letterSpacing: Math.min(1000, Math.max(-1000, num(n.letterSpacing, 0))),
+      paragraphSpacing: Math.min(10000, Math.max(0, num(n.paragraphSpacing, 0))),
+      textDecoration: oneOf(n.textDecoration, TEXT_DECORATIONS, 'NONE'),
+      textCase: oneOf(n.textCase, TEXT_CASES, 'ORIGINAL'),
+      listType: oneOf(n.listType, LIST_TYPES, 'NONE'),
+      textTruncate: n.textTruncate === true,
+      maxLines: Math.min(10000, Math.max(0, Math.round(num(n.maxLines, 0)))),
+      runs: n.type === 'TEXT' && Array.isArray(n.runs) ? parseRuns(n.runs, typeof n.text === 'string' ? n.text.length : 0) : [],
       isComponent: n.type === 'FRAME' && n.isComponent === true,
       componentId: n.type === 'FRAME' && n.isComponent !== true && typeof n.componentId === 'string' ? n.componentId.slice(0, 64) : '',
       sourceId: typeof n.sourceId === 'string' ? n.sourceId.slice(0, 64) : '',

@@ -22,14 +22,18 @@ import {
 import { DocStore } from '../doc/store';
 import { SLOT_KEY, SLOT_TYPE, StyleSlot, fontOf, slotApplies, styleById, styleValues, stylesOf, syncStyles } from './styles';
 import { cleanPart, formatVariantName, parseVariantName, pickVariant, setOf, boundLayers, valuesOf, variantProps, variantsOf } from './variants';
-import { BooleanOp, CommentThread, ComponentProp, MAX_AUTHOR, MAX_COMMENT, MAX_MESSAGES, MAX_THREADS, MAX_ANNOTATION, MAX_MEASURES, DEFAULT_TEXT_FONT, Interaction, IodNode, Flow, makeInteraction, Style, StyleType, VarCollection, VarType, VarValue, Variable, defaultEffect, NodeType, Paint, ShapeTool, TYPE_LABEL, VPoint, isBoard, isGradient, isGroupLike, makeNode, newId, solid } from '../doc/types';
+import { BooleanOp, BrushType, CommentThread, ComponentProp, MAX_AUTHOR, MAX_COMMENT, MAX_MESSAGES, MAX_THREADS, MAX_ANNOTATION, MAX_MEASURES, DEFAULT_TEXT_FONT, RUN_KEYS, RunStyle, Interaction, IodNode, Flow, makeInteraction, Style, StyleType, VarCollection, VarType, VarValue, Variable, defaultEffect, NodeType, Paint, ShapeTool, TYPE_LABEL, VPoint, paintOrder, MAX_GRID_TRACKS, flexTrack, isBoard, isGradient, isGroupLike, makeNode, newId, solid } from '../doc/types';
 import { computeBoolean, outlineContours, updateBooleans } from '../render/boolean';
 import { destValid, isScreen, screenOf, screensOf, toScreen } from './prototype';
 import { BINDABLE, bindable, collectionsOf, findVar, syncVariables } from './variables';
-import { applyConstraints, inFlow, isAutoLayout, relayout } from './layout';
+import { applyConstraints, cellBox, gridPlan, inFlow, isAutoLayout, paddingOf, relayout } from './layout';
 import { canHostInstance, canPlace, detachInstance, instanceNodes, isInstance, isMirror, isSealed, isTopInstance, rebaseCopy, resetOverrides, swapInstance, syncComponents } from './components';
 import { anchor, localPoints, nearestOnPath, normalize, pathBounds, splitSegment, toggleSmooth } from '../doc/vector';
 import { hitShape, textSize } from '../render/shapes';
+import { imagePlacement, paintPicture } from '../render/renderer';
+import { pressureProfile } from '../render/brush';
+import { caretAt, indexAt, layoutText, rangeRects, wordAt } from '../render/text';
+import { baseStyle, cleanRuns, dropRunKeys, paragraphs, paragraphSpan, shiftRuns, styleAt, styleRange } from '../doc/text';
 
 export type Tool = 'MOVE' | 'SCALE' | 'HAND' | 'FRAME' | 'SECTION' | 'SLICE' | 'PENCIL' | 'ANNOTATE' | 'MEASURE' | 'TEXT' | 'PEN' | 'COMMENT' | ShapeTool;
 /** A snapping guide in world space. */
@@ -56,6 +60,20 @@ export interface PointerInfo {
   shift: boolean;
   alt: boolean;
   mod: boolean;
+  /** Pen pressure (0..1) when the pointer reports it. */
+  pressure?: number;
+  /** The pointer is a pen (stylus). */
+  pen?: boolean;
+}
+/** What the pencil draws (Draw mode). */
+export interface DrawSettings {
+  brush: BrushType;
+  /** Width profile of new strokes ([] = uniform); pen pressure replaces it. */
+  profile: number[];
+  weight: number;
+  color: string;
+  /** Use pen pressure for the width when drawing with a stylus. */
+  pressure: boolean;
 }
 /** A gradient paint being edited (its colour popover is open). */
 export interface PaintRef {
@@ -114,7 +132,30 @@ export class Editor {
   selection: string[] = [];
   tool: Tool = 'MOVE';
   /** Pencil stroke being drawn: its container and the points so far (world). */
-  pencil: { parentId: string; pts: Pt[] } | null = null;
+  pencil: { id: string; parentId: string; pts: Pt[]; pressures: number[]; pen: boolean } | null = null;
+  /** Brush, width profile, weight and colour of new pencil strokes. */
+  draw: DrawSettings = { brush: 'NONE', profile: [], weight: 2, color: '#000000', pressure: true };
+  setDraw(patch: Partial<DrawSettings>) {
+    this.draw = { ...this.draw, ...patch };
+    this.emit();
+  }
+  /** The stroke being drawn as a layer (for the live preview), in world units. */
+  pencilPreview(): IodNode | null {
+    const pen = this.pencil;
+    if (!pen || pen.pts.length < 2) return null;
+    return makeNode('VECTOR', {
+      id: pen.id,
+      w: 1,
+      h: 1,
+      points: pen.pts.map((p) => anchor(p.x, p.y)),
+      ...this.pencilStyle(pen),
+    });
+  }
+  private pencilStyle(pen: NonNullable<Editor['pencil']>): Partial<IodNode> {
+    const d = this.draw;
+    const widths = (d.pressure && pen.pen && pressureProfile(pen.pts, pen.pressures)) || d.profile;
+    return { strokeWeight: d.weight, strokeCap: 'ROUND', strokeJoin: 'ROUND', brush: d.brush, strokeWidths: widths, strokes: [solid(d.color)], fills: [] };
+  }
   /** The layer whose annotation is being written. */
   annotating: string | null = null;
   /** Measure tool: the first layer picked, waiting for the second. */
@@ -131,6 +172,12 @@ export class Editor {
   hover: string | null = null;
   marquee: Rect | null = null; // screen space
   editingText: string | null = null;
+  /** Shows a short message to the user (set by the document view). */
+  say: (msg: string) => void = () => undefined;
+  /** The image paint whose crop is being edited on the canvas. */
+  cropEdit: { id: string; index: number } | null = null;
+  /** Selected characters [a, b) of the text being edited (a = b: just the caret). */
+  textSel = { a: 0, b: 0 };
   expanded = new Set<string>();
   spaceDown = false;
   dropTarget: string | null = null;
@@ -295,11 +342,13 @@ export class Editor {
         return id;
       }
       if (n.type === 'FRAME' || n.type === 'GROUP' || n.type === 'SECTION') {
-        if (!(n.type === 'FRAME' && n.clipsContent && !inBox))
-          for (let i = n.children.length - 1; i >= 0; i--) {
-            const r = visit(n.children[i], m);
+        if (!(n.type === 'FRAME' && n.clipsContent && !inBox)) {
+          const order = paintOrder(n);
+          for (let i = order.length - 1; i >= 0; i--) {
+            const r = visit(order[i], m);
             if (r) return r;
           }
+        }
         if (n.type === 'GROUP') return null;
         // A screen or section with content is picked by its name label; its background acts like the canvas.
         if (n.children.length && isBoard(this.store.get(n.parent)) && !isInstance(n)) return null;
@@ -513,6 +562,7 @@ export class Editor {
   // ---- Selection, tools, pages ------------------------------------------
   select(ids: string[]) {
     this.selection = [...new Set(ids)];
+    if (this.cropEdit && !this.selection.includes(this.cropEdit.id)) this.cropEdit = null;
     for (const id of ids) for (const a of this.ancestors(id)) this.expanded.add(a);
     this.emit();
   }
@@ -576,6 +626,7 @@ export class Editor {
   fitText(id: string) {
     const n = this.node(id);
     if (n.type !== 'TEXT') return;
+    if (n.textAutoResize === 'NONE') return;
     const s = textSize(n);
     if (n.textAutoResize === 'WIDTH_AND_HEIGHT') this.store.update(id, { w: Math.max(1, s.w), h: s.h });
     else this.store.update(id, { h: s.h });
@@ -643,7 +694,8 @@ export class Editor {
         } else {
           const v = Math.max(key === 'h' && n.type === 'LINE' ? 0 : 1, value);
           if (n.type === 'TEXT') {
-            if (key === 'w') this.store.update(id, { w: v, textAutoResize: 'HEIGHT' });
+            if (key === 'w') this.store.update(id, { w: v, textAutoResize: n.textAutoResize === 'NONE' ? 'NONE' : 'HEIGHT' });
+            else this.store.update(id, { h: v, textAutoResize: 'NONE' });
             this.fitText(id);
           } else if (isGroupLike(n)) {
             const sx = key === 'w' && n.w ? v / n.w : 1,
@@ -651,8 +703,11 @@ export class Editor {
             this.scaleChildren(id, sx, sy, this.snapshotSubtree(id));
             this.store.update(id, { [key]: v });
           } else {
+            // The node changes in place: keep the old size for the constraints.
+            const w0 = n.w,
+              h0 = n.h;
             this.store.update(id, { [key]: v });
-            this.afterManualResize(id, n.w, n.h);
+            this.afterManualResize(id, w0, h0);
           }
         }
       }
@@ -691,7 +746,8 @@ export class Editor {
       if (!o) continue;
       const patch: Partial<IodNode> = { x: o.x * sx, y: o.y * sy };
       if (o.type === 'TEXT') {
-        if (o.textAutoResize === 'HEIGHT') patch.w = Math.max(1, o.w * sx);
+        if (o.textAutoResize !== 'WIDTH_AND_HEIGHT') patch.w = Math.max(1, o.w * sx);
+        if (o.textAutoResize === 'NONE') patch.h = Math.max(1, o.h * sy);
       } else {
         patch.w = Math.max(o.type === 'LINE' ? 0 : 1, o.w * sx);
         patch.h = o.type === 'LINE' ? 0 : Math.max(1, o.h * sy);
@@ -928,7 +984,7 @@ export class Editor {
       return { x: p.x, y: p.y, ix: p.x - tx, iy: p.y - ty, ox: p.x + tx, oy: p.y + ty };
     });
     const count = this.node(pen.parentId).children.filter((c) => this.node(c).type === 'VECTOR').length;
-    const node = makeNode('VECTOR', { x: 0, y: 0, w: 0, h: 0, name: `Traço ${count + 1}`, strokeWeight: 2, strokeCap: 'ROUND', strokeJoin: 'ROUND' });
+    const node = makeNode('VECTOR', { id: pen.id, x: 0, y: 0, w: 0, h: 0, name: `Traço ${count + 1}`, ...this.pencilStyle(pen) });
     this.store.transact(() => {
       this.store.insert(node, pen.parentId);
       this.writePoints(node.id, pts, false);
@@ -1156,6 +1212,45 @@ export class Editor {
         this.store.update(id, { layoutMode: 'NONE', sizingH: 'FIXED', sizingV: 'FIXED' });
         for (const c of this.node(id).children) if (this.node(c).sizingH === 'FILL' || this.node(c).sizingV === 'FILL') this.store.update(c, { sizingH: 'FIXED', sizingV: this.node(c).type === 'TEXT' ? 'HUG' : 'FIXED' });
       }
+    });
+  }
+
+  /**
+   * Change the selected auto layout frames' direction. Turning a row or column
+   * into a grid picks a near-square number of columns for its items and lets
+   * them flow into the cells in layer order.
+   */
+  setLayoutMode(mode: 'HORIZONTAL' | 'VERTICAL' | 'GRID') {
+    const frames = this.selection.filter((id) => isAutoLayout(this.node(id)));
+    if (!frames.length) return;
+    this.store.transact(() => {
+      for (const id of frames) {
+        const f = this.node(id);
+        if (f.layoutMode === mode) continue;
+        const patch: Partial<IodNode> = { layoutMode: mode };
+        if (mode === 'GRID') {
+          const count = Math.max(1, f.children.filter((c) => inFlow(this.store, this.node(c))).length);
+          const cols = Math.min(MAX_GRID_TRACKS, Math.ceil(Math.sqrt(count)));
+          const rows = Math.min(MAX_GRID_TRACKS, Math.ceil(count / cols));
+          patch.gridColumns = Array.from({ length: cols }, flexTrack);
+          patch.gridRows = Array.from({ length: rows }, flexTrack);
+          patch.counterSpacing = f.itemSpacing;
+          for (const c of f.children) this.store.update(c, { gridRow: null, gridCol: null });
+        }
+        if (mode === 'VERTICAL') patch.layoutWrap = false;
+        if (mode === 'VERTICAL' && f.counterAlign === 'BASELINE') patch.counterAlign = 'MIN';
+        this.store.update(id, patch);
+      }
+    });
+  }
+
+  /** Add or remove grid columns or rows of the selected grid frames (new tracks copy the last one). */
+  setGridCount(axis: 'gridColumns' | 'gridRows', count: number) {
+    const n = Math.max(1, Math.min(MAX_GRID_TRACKS, Math.round(count)));
+    this.updateSelection((f) => {
+      if (f.layoutMode !== 'GRID') return {};
+      const cur = f[axis].length ? f[axis] : [flexTrack()];
+      return { [axis]: cur.length >= n ? cur.slice(0, n) : [...cur, ...Array.from({ length: n - cur.length }, () => ({ ...cur[cur.length - 1] }))] };
     });
   }
 
@@ -2235,6 +2330,14 @@ export class Editor {
   startTextEdit(id: string) {
     this.editingText = id;
     this.selection = [id];
+    const len = this.node(id).text.length;
+    this.textSel = { a: 0, b: len };
+    this.emit();
+  }
+  /** The caret or selection inside the text being edited (from its input box). */
+  setTextSel(a: number, b: number) {
+    if (this.textSel.a === a && this.textSel.b === b) return;
+    this.textSel = { a: Math.min(a, b), b: Math.max(a, b) };
     this.emit();
   }
   setText(id: string, text: string) {
@@ -2242,8 +2345,9 @@ export class Editor {
     const autoName = (t: string) => t.trim().split('\n')[0].slice(0, 40) || TYPE_LABEL.TEXT;
     // A text layer keeps following its content until it is renamed by hand.
     const following = n.name === TYPE_LABEL.TEXT || n.name === autoName(n.text);
+    const runs = shiftRuns(n.runs, n.text, text);
     this.store.transact(() => {
-      this.store.update(id, following ? { text, name: autoName(text) } : { text });
+      this.store.update(id, following ? { text, name: autoName(text), runs } : { text, runs });
       this.fitText(id);
       this.fitGroups([id]);
     }, 'text-' + id);
@@ -2263,6 +2367,120 @@ export class Editor {
     }
     this.tool = 'MOVE';
     this.emit();
+  }
+
+  // ---- Character and paragraph styles ------------------------------------
+  /** The characters selected inside the text being edited, when there are any. */
+  textRange(): { id: string; a: number; b: number } | null {
+    const id = this.editingText;
+    if (!id || !this.store.get(id) || this.textSel.a === this.textSel.b) return null;
+    return { id, ...this.textSel };
+  }
+  /**
+   * A character style over what is being styled: the selected characters while editing,
+   * otherwise every character of the selected text layers. null when it varies.
+   */
+  textStyleValue<K extends keyof RunStyle>(key: K): RunStyle[K] | null {
+    const r = this.textRange();
+    const parts: { n: IodNode; a: number; b: number }[] = r
+      ? [{ n: this.node(r.id), a: r.a, b: r.b }]
+      : this.selectedNodes()
+          .filter((n) => n.type === 'TEXT')
+          .map((n) => ({ n, a: 0, b: Math.max(1, n.text.length) }));
+    let v: RunStyle[K] | undefined;
+    for (const { n, a, b } of parts) {
+      const cuts = new Set([a, ...n.runs.flatMap((x) => [x.start, x.end]).filter((i) => i > a && i < b)]);
+      const keyChars = key === 'listType' ? (() => { const s = paragraphSpan(n.text, a, b); return [s.start]; })() : [...cuts];
+      for (const i of keyChars) {
+        const x = styleAt(n, i)[key];
+        if (v === undefined) v = x;
+        else if (v !== x) return null;
+      }
+    }
+    return v ?? null;
+  }
+  /**
+   * Set character styles: on the selected characters while editing, otherwise on the whole of
+   * every selected text layer (its runs stop overriding them). Lists apply to whole paragraphs.
+   */
+  setTextStyle(patch: Partial<RunStyle>, mergeKey?: string) {
+    const keys = Object.keys(patch) as (keyof RunStyle)[];
+    if (!keys.every((k) => (RUN_KEYS as readonly string[]).includes(k))) return;
+    const r = this.textRange() ?? (this.editingText && patch.listType ? { id: this.editingText, ...this.textSel } : null);
+    const ids = r ? [r.id] : this.selectedNodes().filter((n) => n.type === 'TEXT' && !this.isHiddenOrLocked(n.id)).map((n) => n.id);
+    if (!ids.length) return;
+    this.store.transact(() => {
+      for (const id of ids) {
+        const n = this.node(id);
+        if (r) {
+          const span = patch.listType ? paragraphSpan(n.text, r.a, r.b) : { start: r.a, end: r.b };
+          let runs = styleRange(n, span.start, span.end, patch);
+          // An empty last paragraph has no character to carry its list: the layer's own setting covers it.
+          if (patch.listType && span.end === n.text.length && (n.text.endsWith('\n') || !n.text) && n.listType !== patch.listType) {
+            // Earlier paragraphs keep the list they show now.
+            let m: IodNode = { ...n, runs };
+            for (const p of paragraphs(n.text)) {
+              if (p.start >= span.start) break;
+              m = { ...m, runs: styleRange(m, p.start, p.end + 1, { listType: styleAt(m, p.start).listType }) };
+            }
+            m = { ...m, listType: patch.listType };
+            runs = cleanRuns(m.runs, n.text.length, baseStyle(m));
+            this.store.update(id, { listType: patch.listType });
+          }
+          this.store.update(id, { runs });
+        } else {
+          const own: Partial<IodNode> = {};
+          for (const k of keys) {
+            if (k === 'color') own.fills = [solid(patch.color || '#000000', patch.colorOpacity ?? 1)];
+            else if (k !== 'colorOpacity') Object.assign(own, { [k]: patch[k] });
+          }
+          this.store.update(id, { ...own, runs: dropRunKeys(n, keys) });
+        }
+        this.fitText(id);
+        this.fitGroups([id]);
+      }
+    }, mergeKey);
+  }
+  /** Bold, italic, underline, strikethrough and lists switched on and off (Ctrl+B, I, U, Shift+X, Shift+7/8). */
+  toggleTextStyle(kind: 'bold' | 'italic' | 'underline' | 'strike' | 'bullet' | 'number') {
+    if (kind === 'bold') {
+      const w = this.textStyleValue('fontWeight');
+      return this.setTextStyle({ fontWeight: w != null && w >= 600 ? 400 : 700 });
+    }
+    if (kind === 'italic') return this.setTextStyle({ italic: this.textStyleValue('italic') !== true });
+    if (kind === 'underline' || kind === 'strike') {
+      const d = kind === 'underline' ? 'UNDERLINE' : 'STRIKETHROUGH';
+      return this.setTextStyle({ textDecoration: this.textStyleValue('textDecoration') === d ? 'NONE' : d });
+    }
+    const l = kind === 'bullet' ? 'BULLET' : 'NUMBER';
+    this.setTextStyle({ listType: this.textStyleValue('listType') === l ? 'NONE' : l });
+  }
+  /** Where the caret and selection of the text being edited are, in world units. */
+  textCaret(): { caret: { x: number; y: number; h: number }; rects: { x: number; y: number; w: number; h: number }[]; m: M } | null {
+    const id = this.editingText;
+    const n = id ? this.store.get(id) : null;
+    if (!n) return null;
+    const L = layoutText(n);
+    return { caret: caretAt(L, this.textSel.b), rects: rangeRects(L, this.textSel.a, this.textSel.b), m: worldMatrix(this.store, n.id) };
+  }
+  /** The character position of the text being edited nearest a world point. */
+  textIndexAt(w: Pt): number | null {
+    const n = this.editingText ? this.store.get(this.editingText) : null;
+    if (!n) return null;
+    const p = ap(inv(worldMatrix(this.store, n.id)), w.x, w.y);
+    return indexAt(layoutText(n), p);
+  }
+  /** Is a world point on the text being edited (with a little slack)? */
+  onEditingText(w: Pt): boolean {
+    const n = this.editingText ? this.store.get(this.editingText) : null;
+    if (!n) return false;
+    const p = ap(inv(worldMatrix(this.store, n.id)), w.x, w.y);
+    const pad = 4 / this.cam.zoom;
+    return p.x >= -pad && p.y >= -pad && p.x <= n.w + pad && p.y <= n.h + pad;
+  }
+  wordAround(i: number) {
+    const n = this.editingText ? this.store.get(this.editingText) : null;
+    return n ? wordAt(n.text, i) : { a: i, b: i };
   }
 
   // ---- Vector paths ------------------------------------------------------
@@ -2537,9 +2755,70 @@ export class Editor {
     this.select(ids);
   }
 
+  // ---- Image paints: crop, turn, replace --------------------------------------
+  /** Edit an image paint's crop on the canvas (switching it to the crop mode). */
+  startCrop(id: string, index: number) {
+    const n = this.store.get(id);
+    const f = n?.fills[index];
+    if (!n || f?.type !== 'IMAGE' || this.readOnly || this.devMode) return;
+    if (this.editingText) this.finishTextEdit();
+    if (f.scaleMode !== 'CROP' || !f.crop) {
+      // Start from what shows now.
+      const pic = paintPicture(this.store, f);
+      const r = pic ? imagePlacement(n.w, n.h, pic.w, pic.h, f.scaleMode === 'TILE' ? 'FILL' : f.scaleMode, f.crop) : { x: 0, y: 0, w: n.w, h: n.h };
+      const crop: [number, number, number, number] = [r.x / n.w, r.y / n.h, r.w / n.w, r.h / n.h];
+      this.store.transact(() => this.store.update(id, { fills: n.fills.map((p, i) => (i === index ? { ...p, scaleMode: 'CROP' as const, crop } : p)) }));
+    }
+    this.cropEdit = { id, index };
+    this.selection = [id];
+    this.emit();
+  }
+  setCrop(crop: [number, number, number, number], mergeKey = 'crop') {
+    const c = this.cropEdit;
+    const n = c && this.store.get(c.id);
+    if (!c || !n) return;
+    this.store.transact(() => this.store.update(c.id, { fills: n.fills.map((p, i) => (i === c.index ? { ...p, crop } : p)) }), mergeKey);
+  }
+  endCrop() {
+    if (!this.cropEdit) return;
+    this.cropEdit = null;
+    this.emit();
+  }
+  /** Turn the picture of an image paint a quarter turn, on every selected layer that has one there. */
+  rotateImage(index: number) {
+    this.updateSelection((n) => {
+      const f = n.fills[index];
+      if (f?.type !== 'IMAGE') return null;
+      const rot = ((f.imageRotation ?? 0) + 90) % 360;
+      // A crop keeps its centre and swaps its proportions with the picture.
+      let crop = f.crop;
+      if (f.scaleMode === 'CROP' && crop) {
+        const [x, y, w, h] = crop;
+        const cx = x + w / 2,
+          cy = y + h / 2;
+        const nw = (h * n.h) / n.w,
+          nh = (w * n.w) / n.h;
+        crop = [cx - nw / 2, cy - nh / 2, nw, nh];
+      }
+      return { fills: n.fills.map((p, i) => (i === index ? { ...p, imageRotation: rot, crop } : p)) };
+    });
+  }
+  /** Put another picture in an image paint of the selected layers. */
+  replaceImage(index: number, img: { ref: string; url: string }) {
+    this.store.transact(() => {
+      this.store.addImage(img.ref, img.url);
+      for (const id of this.selection) {
+        const n = this.node(id);
+        if (n.fills[index]?.type !== 'IMAGE') continue;
+        this.store.update(id, { fills: n.fills.map((p, i) => (i === index ? { ...p, imageRef: img.ref, imageRotation: 0, crop: undefined, scaleMode: p.scaleMode === 'CROP' ? 'FILL' : p.scaleMode } : p)) });
+      }
+    });
+  }
+
   // ---- Pointer interaction ----------------------------------------------
   pointerDown(e: PointerInfo) {
     if (this.editingText) this.finishTextEdit();
+    if (this.cropEdit) this.endCrop();
     const w = this.toWorld(e.sx, e.sy);
     if (e.button === 1 || this.spaceDown || this.tool === 'HAND' || this.readOnly) {
       this.drag = { kind: 'pan', sx: e.sx, sy: e.sy, cam: { x: this.cam.x, y: this.cam.y } };
@@ -2555,7 +2834,7 @@ export class Editor {
     if (this.tool === 'PEN') return this.penDown(w, e);
     if (this.tool === 'PENCIL') {
       this.select([]);
-      this.pencil = { parentId: this.frameAt(w), pts: [w] };
+      this.pencil = { id: newId(), parentId: this.frameAt(w), pts: [w], pressures: [e.pressure ?? 0.5], pen: !!e.pen };
       this.drag = { kind: 'pencil' };
       return this.emit();
     }
@@ -2686,30 +2965,65 @@ export class Editor {
    * Where a layer dropped at world point `w` joins an auto layout frame's
    * flow: before/after which sibling, and the marker line to show.
    */
-  private flowInsert(frameId: string, w: Pt, exclude: string[]): { before: string | null; after: string | null; line: Guide } {
+  /**
+   * Where a drop at `w` joins an auto layout frame: between which items (and
+   * the marker line), or, in a grid, which cell.
+   */
+  private flowInsert(frameId: string, w: Pt, exclude: string[]): { before: string | null; after: string | null; line: Guide; cell?: { r: number; c: number } } {
     const f = this.node(frameId);
     const m = worldMatrix(this.store, frameId);
     const lp = ap(inv(m), w.x, w.y);
+    const seg = (x1: number, y1: number, x2: number, y2: number): Guide => {
+      const a = ap(m, x1, y1),
+        b = ap(m, x2, y2);
+      return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+    };
+    if (f.layoutMode === 'GRID') {
+      // The cell under the pointer (the edge tracks take what lies beyond them).
+      const plan = gridPlan(this.store, f);
+      const pick = (t: { at: number; size: number }[], v: number) => Math.max(0, t.findIndex((x, i) => i === t.length - 1 || v < x.at + x.size + (t[i + 1].at - x.at - x.size) / 2));
+      const c = pick(plan.cols, lp.x),
+        r = pick(plan.rows, lp.y);
+      const box = cellBox(plan, { r, c, rs: 1, cs: 1 });
+      return { before: null, after: null, cell: { r, c }, line: seg(box.x, box.y, box.x, box.y + Math.max(1, box.h)) };
+    }
     const row = f.layoutMode === 'HORIZONTAL';
+    const P = paddingOf(f);
     const sibs = f.children.map((c) => this.node(c)).filter((n) => !exclude.includes(n.id) && n.visible && !n.layoutAbsolute);
     const start = (n: IodNode) => (row ? n.x : n.y),
       size = (n: IodNode) => (row ? n.w : n.h);
+    // Wrapped rows: the line under the pointer, then the place in it.
+    let line = sibs;
+    if (row && f.layoutWrap && sibs.length) {
+      const lines: IodNode[][] = [];
+      for (const n of sibs) {
+        const last = lines[lines.length - 1];
+        if (last && n.x > last[last.length - 1].x) last.push(n);
+        else lines.push([n]);
+      }
+      const span = (l: IodNode[]) => ({ y0: Math.min(...l.map((n) => n.y)), y1: Math.max(...l.map((n) => n.y + n.h)) });
+      line = lines.find((l, i) => i === lines.length - 1 || lp.y < (span(l).y1 + span(lines[i + 1]).y0) / 2)!;
+    }
     const pos = row ? lp.x : lp.y;
     let k = 0;
-    sibs.forEach((n, i) => {
+    line.forEach((n, i) => {
       if (start(n) + size(n) / 2 < pos) k = i + 1;
     });
     const gap = f.spaceBetween ? 0 : f.itemSpacing;
     let at: number;
-    if (!sibs.length) at = row ? f.paddingLeft : f.paddingTop;
-    else if (k === 0) at = start(sibs[0]) - gap / 2;
-    else if (k === sibs.length) at = start(sibs[k - 1]) + size(sibs[k - 1]) + gap / 2;
-    else at = (start(sibs[k - 1]) + size(sibs[k - 1]) + start(sibs[k])) / 2;
-    const c0 = row ? f.paddingTop : f.paddingLeft,
-      c1 = (row ? f.h - f.paddingBottom : f.w - f.paddingRight);
-    const a = row ? ap(m, at, c0) : ap(m, c0, at),
-      b = row ? ap(m, at, Math.max(c0 + 1, c1)) : ap(m, Math.max(c0 + 1, c1), at);
-    return { before: sibs[k]?.id ?? null, after: sibs[k - 1]?.id ?? null, line: { x1: a.x, y1: a.y, x2: b.x, y2: b.y } };
+    if (!line.length) at = row ? P.l : P.t;
+    else if (k === 0) at = start(line[0]) - gap / 2;
+    else if (k === line.length) at = start(line[k - 1]) + size(line[k - 1]) + gap / 2;
+    else at = (start(line[k - 1]) + size(line[k - 1]) + start(line[k])) / 2;
+    let c0 = row ? P.t : P.l,
+      c1 = row ? f.h - P.b : f.w - P.r;
+    if (line !== sibs && line.length) {
+      c0 = Math.min(...line.map((n) => n.y));
+      c1 = Math.max(...line.map((n) => n.y + n.h));
+    }
+    const before = k < line.length ? line[k].id : (sibs[sibs.indexOf(line[line.length - 1]) + 1]?.id ?? null);
+    const after = k > 0 ? line[k - 1].id : (sibs[sibs.indexOf(line[0]) - 1]?.id ?? null);
+    return { before, after, line: row ? seg(at, c0, at, Math.max(c0 + 1, c1)) : seg(c0, at, Math.max(c0 + 1, c1), at) };
   }
 
   private moveDrag(start: Pt, items: { id: string; world: M; parentWorld: M }[]): Drag {
@@ -2782,6 +3096,7 @@ export class Editor {
         const last = pts?.[pts.length - 1];
         if (pts && last && Math.hypot(w.x - last.x, w.y - last.y) * this.cam.zoom >= 2) {
           pts.push(w);
+          this.pencil!.pressures.push(e.pressure ?? 0.5);
           this.emit();
         }
         return;
@@ -2929,6 +3244,16 @@ export class Editor {
             flow.after = id;
             flow.before = flow.before && rest.includes(flow.before) ? flow.before : null;
             if (this.node(id).layoutAbsolute) this.store.update(id, { layoutAbsolute: false });
+            // In a grid the first item takes the cell it was dropped on; the rest flow after it.
+            if (flow.cell) {
+              const cell = flow.cell;
+              if (id === ordered[0])
+                for (const c of this.node(target).children) {
+                  const k = this.node(c);
+                  if (c !== id && k.gridRow === cell.r && k.gridCol === cell.c) this.store.update(c, { gridRow: null, gridCol: null });
+                }
+              this.store.update(id, id === ordered[0] ? { gridRow: cell.r, gridCol: cell.c } : { gridRow: null, gridCol: null });
+            }
           }
         } else for (const it of d.items) if (this.containerOf(it.id) !== target) this.reparentKeep(it.id, target);
         this.fitGroups([...d.items.map((i) => i.id), ...oldParents].filter((x) => this.store.get(x)));
@@ -3061,10 +3386,15 @@ export class Editor {
     let nh = Math.max(1, Math.round(Math.abs(y2 - y1)));
     this.store.transact(() => {
       if (n.type === 'TEXT') {
-        const s = textSize(n, { w: nw, textAutoResize: 'HEIGHT' });
-        ny = 0;
-        nh = s.h;
-        this.store.update(d.id, { textAutoResize: 'HEIGHT' });
+        // Dragging a top or bottom edge fixes the box; side handles keep the height following the text.
+        const fixed = h.includes('n') || h.includes('s') || n.textAutoResize === 'NONE';
+        if (fixed) this.store.update(d.id, { textAutoResize: 'NONE' });
+        else {
+          const s = textSize(n, { w: nw, textAutoResize: 'HEIGHT' });
+          ny = 0;
+          nh = s.h;
+          this.store.update(d.id, { textAutoResize: 'HEIGHT' });
+        }
       } else if (isGroupLike(n)) {
         this.scaleChildren(d.id, nw / (d.w0 || 1), nh / (d.h0 || 1), d.sub);
       }
@@ -3152,6 +3482,7 @@ export class Editor {
     }
     if (mod && e.altKey && k === 'enter') return this.present(), true;
     if (this.pen && (k === 'escape' || k === 'enter')) return this.finishPen(), true;
+    if (this.cropEdit && (k === 'escape' || k === 'enter')) return this.endCrop(), true;
     if (this.pathEdit) {
       if (k === 'escape' || k === 'enter') return this.exitPathEdit(), true;
       if ((k === 'delete' || k === 'backspace') && this.pathEdit.sel != null) return this.deleteSelectedPoint(), true;
@@ -3170,6 +3501,14 @@ export class Editor {
       if (e.code === 'Digit4' && e.shiftKey) return this.toggleGrids(), true;
       if (k === 'k' && e.altKey) return this.createComponent(), true;
       if (k === 'b' && e.altKey) return this.detachSelection(), true;
+      if (this.selectedNodes().some((n) => n.type === 'TEXT') && !e.altKey) {
+        if (k === 'b' && !e.shiftKey) return this.toggleTextStyle('bold'), true;
+        if (k === 'i' && !e.shiftKey) return this.toggleTextStyle('italic'), true;
+        if (k === 'u' && !e.shiftKey) return this.toggleTextStyle('underline'), true;
+        if (k === 'x' && e.shiftKey) return this.toggleTextStyle('strike'), true;
+        if (e.code === 'Digit8' && e.shiftKey) return this.toggleTextStyle('bullet'), true;
+        if (e.code === 'Digit7' && e.shiftKey) return this.toggleTextStyle('number'), true;
+      }
       if (k === 'e' && !e.shiftKey && !e.altKey) return this.flattenSelection(), true;
       if (k === 'g') return e.shiftKey ? this.ungroupSelection() : this.wrapSelection('GROUP'), true;
       if (e.code === 'BracketRight') return this.reorder(e.shiftKey ? 'front' : 'forward'), true;

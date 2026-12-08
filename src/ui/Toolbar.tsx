@@ -4,6 +4,7 @@ import { BooleanOp, ShapeTool } from '../doc/types';
 import { Tool } from '../editor/editor';
 import { useEditor } from './hooks';
 import { Icon } from './icons';
+import { DrawBar } from './DrawUI';
 
 const SHAPES: { tool: ShapeTool; label: string; key: string; icon: () => ReactElement }[] = [
   { tool: 'RECTANGLE', label: 'Retângulo', key: 'R', icon: Icon.rect },
@@ -226,6 +227,7 @@ export function Toolbar({ onImage }: { onImage: () => void }) {
   const hasSel = ed.selection.length > 0;
   return (
     <div className="toolbar" role="toolbar" aria-label="Ferramentas">
+      {ed.tool === 'PENCIL' && <DrawBar />}
       <ToolGroup name="Ferramentas de movimento" items={MOVE_TOOLS} />
       <ToolGroup
         name="Ferramentas de região"

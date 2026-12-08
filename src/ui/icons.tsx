@@ -9,6 +9,10 @@ const S = ({ children, size = 16 }: { children: React.ReactNode; size?: number }
 
 export const Icon = {
   move: () => <S><path d="M3 2.5 12 7l-4 1.2L6 12.5z" /></S>,
+  textLeft: () => <S><path d="M2.5 4h11M2.5 8h7M2.5 12h9" /></S>,
+  textCenter: () => <S><path d="M2.5 4h11M4.5 8h7M3.5 12h9" /></S>,
+  textRight: () => <S><path d="M2.5 4h11M6.5 8h7M4.5 12h9" /></S>,
+  textJustify: () => <S><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></S>,
   scale: () => <S><rect x="2.5" y="6.5" width="7" height="7" rx="1" /><path d="M8 2.5h5.5V8M13.5 2.5 8.5 7.5" /></S>,
   slice: () => <S><path d="M3 13 13 3M5 2.5v8.5h8.5" /></S>,
   pencil: () => <S><path d="M10.5 2.5 13.5 5.5 6 13H3v-3z" /><path d="M9 4l3 3" /></S>,

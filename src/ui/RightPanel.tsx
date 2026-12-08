@@ -2,21 +2,24 @@ import { useEffect, useState } from 'react';
 import { DevPanel } from './DevPanel';
 import { CommentsPanel } from './Comments';
 import { ComponentSection } from './ComponentPanel';
-import { EFFECT_NAME, LocalStyles, StyleButton, StyleRow, WEIGHTS } from './StylesUI';
+import { EFFECT_NAME, LocalStyles, StyleButton, StyleRow } from './StylesUI';
 import { SLOT_KEY, styleById } from '../editor/styles';
-import { Effect, EffectType, FONT_STACK, IodNode, Paint, kindLabel, defaultEffect, isGradient, isShadow, solid } from '../doc/types';
+import { Effect, EffectType, IodNode, Paint, kindLabel, defaultEffect, isGradient, isShadow, solid } from '../doc/types';
 import { ColorPicker } from './ColorPicker';
 import { PaintPopover, paintName, swatchCss } from './PaintPopover';
 import { Popover } from './Popover';
 import { ExportRow, HexInput, Num, Section, common } from './fields';
-import { AbsoluteToggle, AutoLayoutSection, ConstraintsSection, SizingRow } from './LayoutPanel';
+import { AbsoluteToggle, AutoLayoutSection, ConstraintsSection, GridItemSection, LimitsRow, SizingRow } from './LayoutPanel';
 import { useEditor } from './hooks';
 import { Icon } from './icons';
 import type { ExportFormat } from '../fileio';
 import { BOOLEANS } from './Toolbar';
 import { LocalVariables, VariablesSection } from './VariablesUI';
+import { TextSection } from './TextUI';
+import { ImagePaintControls } from './ImageUI';
 import { PanelTabs, PrototypePanel } from './PrototypeUI';
 import { BlendSelect, LayoutGridsSection, StrokeDetails } from './AppearanceUI';
+import { StrokeBrushRow } from './DrawUI';
 
 /** Which colour or effect popover is open in the properties panel. */
 type Pop = { kind: 'paint'; prop: 'fills' | 'strokes'; index: number; anchor: HTMLElement } | { kind: 'effect'; index: number; anchor: HTMLElement };
@@ -103,17 +106,7 @@ function Paints({ nodes, prop, title, addColor, pop, setPop }: { nodes: IodNode[
           onChange={(np) => setAt(open.index, () => np, `${prop}-paint-${open.index}`)}
           onClose={() => setPop(null)}
         >
-          <div className="pp-image">
-            <img className="pp-image-thumb" src={list[open.index].imageRef ? ed.store.doc.images[list[open.index].imageRef!] : undefined} alt="" />
-            <select
-              aria-label="Ajuste da imagem"
-              value={list[open.index].scaleMode ?? 'FILL'}
-              onChange={(e) => setAt(open.index, (q) => ({ ...q, scaleMode: e.target.value as Paint['scaleMode'] }))}
-            >
-              <option value="FILL">Preencher</option>
-              <option value="FIT">Ajustar</option>
-            </select>
-          </div>
+          <ImagePaintControls paint={list[open.index]} index={open.index} onChange={(np, key) => setAt(open.index, () => np, key)} />
         </PaintPopover>
       )}
     </Section>
@@ -359,15 +352,17 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
           {!only('LINE') && <Num label="A" title="Altura" value={num('h')} min={1} onCommit={(v) => ed.setGeometry('h', v)} />}
         </div>
         <SizingRow nodes={nodes} />
+        <LimitsRow nodes={nodes} />
         {only('TEXT') && (
           <div className="seg" role="group" aria-label="Redimensionamento do texto">
             {(
               [
-                ['WIDTH_AND_HEIGHT', 'Largura auto'],
-                ['HEIGHT', 'Altura auto'],
+                ['WIDTH_AND_HEIGHT', '↔ Auto', 'Largura automática'],
+                ['HEIGHT', '↕ Auto', 'Altura automática'],
+                ['NONE', 'Fixo', 'Tamanho fixo'],
               ] as const
-            ).map(([v, l]) => (
-              <button key={v} className={common(nodes, (n) => n.textAutoResize) === v ? 'on' : ''} onClick={() => set({ textAutoResize: v, sizingH: v === 'WIDTH_AND_HEIGHT' ? 'HUG' : 'FIXED' })}>
+            ).map(([v, l, title]) => (
+              <button key={v} title={title} aria-label={title} className={common(nodes, (n) => n.textAutoResize) === v ? 'on' : ''} onClick={() => set({ textAutoResize: v, sizingH: v === 'WIDTH_AND_HEIGHT' ? 'HUG' : 'FIXED', sizingV: v === 'NONE' ? 'FIXED' : 'HUG' })}>
                 {l}
               </button>
             ))}
@@ -381,6 +376,7 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
         )}
       </Section>
 
+      <GridItemSection nodes={nodes} />
       <ConstraintsSection nodes={nodes} />
 
       {!types.has('SECTION') && (
@@ -404,43 +400,7 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
 
       {only('TEXT') && (
         <Section title="Texto" action={<StyleButton slot="text" nodes={nodes} />}>
-          {styleById(ed.store, common(nodes, (n) => n.textStyle) ?? '') ? (
-            <StyleRow slot="text" nodes={nodes} />
-          ) : (
-          <>
-          <select aria-label="Fonte" value={common(nodes, (n) => n.fontFamily) ?? ''} onChange={(e) => set({ fontFamily: e.target.value })}>
-            {common(nodes, (n) => n.fontFamily) == null && <option value="">Misto</option>}
-            {Object.keys(FONT_STACK).map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
-          <div className="grid2">
-            <select aria-label="Peso" value={common(nodes, (n) => n.fontWeight) ?? ''} onChange={(e) => set({ fontWeight: +e.target.value })}>
-              {common(nodes, (n) => n.fontWeight) == null && <option value="">Misto</option>}
-              {WEIGHTS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-            <Num label="Aa" title="Tamanho da fonte" value={num('fontSize')} min={1} max={2000} onCommit={(v, live) => set({ fontSize: v }, live ? 'fs' : undefined)} />
-            <Num label="↕" title="Altura da linha" value={num('lineHeight')} scale={100} suffix="%" min={0.5} max={5} onCommit={(v, live) => set({ lineHeight: v }, live ? 'lh' : undefined)} />
-          </div>
-          </>
-          )}
-          <div className="seg" role="group" aria-label="Alinhamento do texto">
-            {(
-              [
-                ['LEFT', 'Esquerda'],
-                ['CENTER', 'Centro'],
-                ['RIGHT', 'Direita'],
-              ] as const
-            ).map(([v, l]) => (
-              <button key={v} className={common(nodes, (n) => n.textAlign) === v ? 'on' : ''} onClick={() => set({ textAlign: v })}>
-                {l}
-              </button>
-            ))}
-          </div>
+          <TextSection nodes={nodes} />
         </Section>
       )}
 
@@ -470,6 +430,7 @@ export function RightPanel({ onExport }: { onExport: (ids: string[], scale: numb
               )}
             </div>
           )}
+          {nodes.some((n) => n.strokes.length) && <StrokeBrushRow nodes={nodes} />}
           {nodes.some((n) => n.strokes.length) && <StrokeDetails nodes={nodes} />}
         </>
       )}

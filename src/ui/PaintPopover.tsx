@@ -12,7 +12,12 @@ export const paintName = (p: Paint) => TYPE_NAME[p.type];
 /** CSS for a swatch (checkerboard shows through transparency). */
 export function swatchCss(p: Paint, images: Record<string, string>): string {
   const checker = 'repeating-conic-gradient(#c8c8c8 0 25%, #fff 0 50%) 0 0 / 8px 8px';
-  if (p.type === 'IMAGE') return p.imageRef && images[p.imageRef] ? `center / cover no-repeat url("${images[p.imageRef]}")` : '#888';
+  if (p.type === 'IMAGE') {
+    const url = p.imageRef ? images[p.imageRef] : undefined;
+    // Videos have no CSS picture: a dark swatch with a play sign.
+    if (url?.startsWith('data:video/')) return `center / 60% no-repeat url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M3 2l5 3-5 3z" fill="white"/></svg>')}"), #333`;
+    return url ? `center / cover no-repeat url("${url}")` : '#888';
+  }
   if (p.type === 'SOLID') return `linear-gradient(${rgbaCss(p.color, p.opacity)}, ${rgbaCss(p.color, p.opacity)}), ${checker}`;
   const stops = (p.stops ?? []).map((s) => `${rgbaCss(s.color, s.opacity * p.opacity)} ${s.pos * 100}%`).join(', ');
   return `${p.type === 'GRADIENT_RADIAL' ? 'radial-gradient(circle' : 'linear-gradient(to right'}, ${stops}), ${checker}`;

@@ -1,11 +1,13 @@
 // SVG export: the same geometry (pathData) and paint rules as the canvas renderer.
 import { M, inv, localMatrix, mul, parentMatrix, visualBounds } from '../doc/geom';
 import { DocStore } from '../doc/store';
-import { BLEND_CSS, Effect, FONT_STACK, IodNode, Paint, effectMargin } from '../doc/types';
-import { loadImage } from './images';
+import { BLEND_CSS, Effect, IodNode, Paint, RunStyle, effectMargin, paintOrder } from '../doc/types';
+import { Picture, adjusted, loadImage, pictureDataUrl } from './images';
+import { cachedOutline, isDrawStroke } from './brush';
 import { radialRadius, stopsOf } from './paint';
 import { hasSides, imagePlacement, sidesRegion } from './renderer';
-import { layoutText, pathData } from './shapes';
+import { pathData } from './shapes';
+import { familyCss, layoutText, measure } from './text';
 import { sliceExport } from '../fileio';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -87,7 +89,7 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
   };
 
   // Image sizes are needed for placement; decode every referenced image first.
-  const sizes = new Map<string, { w: number; h: number }>();
+  const sizes = new Map<string, Picture>();
   const refs = new Set<string>();
   const collect = (nid: string) => {
     const n = store.get(nid)!;
@@ -99,8 +101,7 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
   for (const r of refs) {
     const url = store.doc.images[r];
     if (!url) continue;
-    const img = await loadImage(r, url);
-    sizes.set(r, { w: img.naturalWidth, h: img.naturalHeight });
+    sizes.set(r, await loadImage(r, url));
   }
 
   const strokeOf = (n: IodNode, d: string): string => {
@@ -119,6 +120,10 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
       return `<g${clip}>${strokes.map((s) => `<path d="${rect(outer)}${rect(inner)}" fill-rule="evenodd" ${paintAttr(n, s, 'fill')}/>`).join('')}</g>`;
     }
     if (n.strokeWeight <= 0) return '';
+    if (isDrawStroke(n)) {
+      const outline = cachedOutline(n);
+      return outline ? strokes.map((s) => `<path d="${outline}" ${paintAttr(n, s, 'fill')}/>`).join('') : '';
+    }
     const open = n.type === 'LINE' || (n.type === 'VECTOR' && !n.closed);
     const align = open ? 'CENTER' : n.strokeAlign;
     const width = align === 'CENTER' ? n.strokeWeight : n.strokeWeight * 2;
@@ -157,25 +162,70 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
         out += `<path d="${d}" ${paintAttr(n, f, 'fill', true)}/>`;
         continue;
       }
-      const size = f.imageRef ? sizes.get(f.imageRef) : undefined;
-      if (!size || !f.imageRef) continue;
-      const r = imagePlacement(n.w, n.h, size.w, size.h, f.scaleMode);
+      const raw = f.imageRef ? sizes.get(f.imageRef) : undefined;
+      if (!raw || !f.imageRef) continue;
+      // Turned, adjusted, animated or video pictures are written as a still PNG of what shows.
+      const pic = adjusted(f.imageRef, raw, f.imageRotation ?? 0, f.filters);
+      const href = pic === raw && !raw.moving ? store.doc.images[f.imageRef] : pictureDataUrl(pic);
       const c = id('clip');
       defs.push(`<clipPath id="${c}"><path d="${d}"/></clipPath>`);
-      out += `<g clip-path="url(#${c})"${f.opacity < 1 ? ` opacity="${num(f.opacity)}"` : ''}><image href="${store.doc.images[f.imageRef]}" x="${num(r.x)}" y="${num(r.y)}" width="${num(r.w)}" height="${num(r.h)}" preserveAspectRatio="none"/></g>`;
+      const op = f.opacity < 1 ? ` opacity="${num(f.opacity)}"` : '';
+      if (f.scaleMode === 'TILE') {
+        const k = f.tileScale ?? 1;
+        const p = id('tile');
+        defs.push(`<pattern id="${p}" patternUnits="userSpaceOnUse" width="${num(pic.w * k)}" height="${num(pic.h * k)}"><image href="${href}" width="${num(pic.w * k)}" height="${num(pic.h * k)}" preserveAspectRatio="none"/></pattern>`);
+        out += `<g clip-path="url(#${c})"${op}><rect width="${num(n.w)}" height="${num(n.h)}" fill="url(#${p})"/></g>`;
+        continue;
+      }
+      const r = imagePlacement(n.w, n.h, pic.w, pic.h, f.scaleMode, f.crop);
+      out += `<g clip-path="url(#${c})"${op}><image href="${href}" x="${num(r.x)}" y="${num(r.y)}" width="${num(r.w)}" height="${num(r.h)}" preserveAspectRatio="none"/></g>`;
     }
     return out;
   };
 
   const text = (n: IodNode): string => {
     const fills = n.fills.filter((f) => f.visible && f.type !== 'IMAGE');
-    if (!fills.length || !n.text) return '';
-    const l = layoutText(n);
-    const anchor = n.textAlign === 'CENTER' ? 'middle' : n.textAlign === 'RIGHT' ? 'end' : 'start';
-    const x = n.textAlign === 'CENTER' ? n.w / 2 : n.textAlign === 'RIGHT' ? n.w : 0;
-    const font = `font-family="${esc(FONT_STACK[n.fontFamily] ?? FONT_STACK.Inter)}" font-size="${num(n.fontSize)}" font-weight="${n.fontWeight}"`;
-    const lines = l.lines.map((line, i) => `<tspan x="${num(x)}" y="${num(i * l.lineHeightPx + l.lineHeightPx / 2)}">${esc(line.text) || ' '}</tspan>`).join('');
-    return fills.map((f) => `<text ${font} text-anchor="${anchor}" dominant-baseline="central" xml:space="preserve" ${paintAttr(n, f, 'fill')}>${lines}</text>`).join('');
+    if (!n.text) return '';
+    const L = layoutText(n);
+    const pieces: { x: number; y: number; text: string; style: RunStyle; w: number }[] = [];
+    for (const l of L.lines) {
+      const y = L.offsetY + l.top + l.baseline;
+      for (const sg of l.segs) {
+        if (!l.gap) pieces.push({ x: l.x + sg.x, y, text: sg.text, style: sg.style, w: sg.w });
+        else {
+          // Justified: each word at its own place.
+          let x = l.x + sg.x;
+          for (const part of sg.text.split(/([ 	])/)) {
+            if (!part) continue;
+            const w = measure(part, sg.style);
+            if (part.trim()) pieces.push({ x, y, text: part, style: sg.style, w });
+            x += w + (part.trim() ? 0 : l.gap);
+          }
+        }
+      }
+      if (l.marker) pieces.push({ x: l.marker.x, y, text: l.marker.text, style: { ...l.marker.style, textDecoration: 'NONE' }, w: 0 });
+      if (l.ellipsis) pieces.push({ x: l.x + l.ellipsis.x, y, text: '…', style: l.ellipsis.style, w: 0 });
+    }
+    const span = (p: (typeof pieces)[number]) => {
+      const st = p.style;
+      const attrs = [
+        `x="${num(p.x)}" y="${num(p.y)}"`,
+        `font-family="${esc(familyCss(st.fontFamily))}" font-size="${num(st.fontSize)}" font-weight="${st.fontWeight}"`,
+        st.italic ? 'font-style="italic"' : '',
+        st.letterSpacing ? `letter-spacing="${num(st.letterSpacing)}"` : '',
+        st.textDecoration === 'UNDERLINE' ? 'text-decoration="underline"' : st.textDecoration === 'STRIKETHROUGH' ? 'text-decoration="line-through"' : '',
+      ].filter(Boolean);
+      return { attrs: attrs.join(' '), body: esc(p.text) };
+    };
+    let out = '';
+    // Pieces with their own colour once; the rest once per layer fill.
+    for (const p of pieces.filter((q) => q.style.color)) {
+      const s = span(p);
+      out += `<text ${s.attrs} fill="${p.style.color}"${p.style.colorOpacity < 1 ? ` fill-opacity="${num(p.style.colorOpacity)}"` : ''} xml:space="preserve">${s.body}</text>`;
+    }
+    const plain = pieces.filter((q) => !q.style.color);
+    for (const f of fills) out += `<g ${paintAttr(n, f, 'fill')}>${plain.map((p) => { const s = span(p); return `<text ${s.attrs} xml:space="preserve">${s.body}</text>`; }).join('')}</g>`;
+    return out;
   };
 
   /** A parent's children; a visible mask hides itself and masks (by alpha) the layers above it. */
@@ -205,7 +255,7 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
     const d = pathData(n);
     let inner = n.type === 'LINE' ? '' : fillsOf(n, d);
     if ((n.type === 'FRAME' || n.type === 'SECTION') && n.children.length) {
-      const kids = children(n.children);
+      const kids = children(paintOrder(n));
       if (n.clipsContent) {
         const c = id('clip');
         defs.push(`<clipPath id="${c}"><path d="${d}"/></clipPath>`);

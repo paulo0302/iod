@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { Effect, EffectType, FONT_STACK, IodNode, Style, StyleType, defaultEffect, isShadow, solid } from '../doc/types';
+import { familyCss } from '../render/text';
+import { loadFonts, useFonts } from './fonts';
+import { useEffect, useState } from 'react';
+import { Effect, EffectType, IodNode, Style, StyleType, defaultEffect, isShadow, solid } from '../doc/types';
 import { SLOT_KEY, SLOT_TYPE, StyleSlot, slotApplies, styleById } from '../editor/styles';
 import { HexInput, Num, common } from './fields';
 import { useEditor } from './hooks';
@@ -43,7 +45,7 @@ export function StylePreview({ style }: { style: Style }) {
   if (style.type === 'PAINT') return <span className="swatch sm" style={{ background: style.paints[0] ? swatchCss(style.paints[0], ed.store.doc.images) : 'transparent' }} />;
   if (style.type === 'TEXT')
     return (
-      <span className="style-ag" style={{ fontFamily: FONT_STACK[style.font.fontFamily], fontWeight: style.font.fontWeight }}>
+      <span className="style-ag" style={{ fontFamily: familyCss(style.font.fontFamily), fontWeight: style.font.fontWeight }}>
         Ag
       </span>
     );
@@ -150,11 +152,13 @@ export function StyleRow({ slot, nodes }: { slot: StyleSlot; nodes: IodNode[] })
 function TextStyleEditor({ st, anchor, onClose }: { st: Style; anchor: HTMLElement; onClose: () => void }) {
   const ed = useEditor();
   const set = (patch: Partial<Style['font']>, key?: string) => ed.updateStyle(st.id, { font: { ...st.font, ...patch } }, key);
+  const fonts = useFonts();
+  useEffect(() => void loadFonts(), []);
   return (
     <Popover anchor={anchor} title={st.name} onClose={onClose}>
       <div className="pp-pad col">
         <select aria-label="Fonte" value={st.font.fontFamily} onChange={(e) => set({ fontFamily: e.target.value })}>
-          {Object.keys(FONT_STACK).map((f) => (
+          {[...new Set([st.font.fontFamily, ...fonts])].map((f) => (
             <option key={f}>{f}</option>
           ))}
         </select>

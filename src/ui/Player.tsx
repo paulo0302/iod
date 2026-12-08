@@ -1,3 +1,4 @@
+import { onImageLoad, setVideoPlayback } from '../render/images';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Editor } from '../editor/editor';
 import { FitMode, HINT_MS, Player } from '../editor/player';
@@ -18,6 +19,11 @@ export function PlayerView({ ed }: { ed: Editor }) {
     return p;
   }, [ed.store, ed.pageId, show.start]);
   const [, setTick] = useState(0);
+  // Videos play while presenting.
+  useEffect(() => {
+    setVideoPlayback(true);
+    return () => setVideoPlayback(false);
+  }, []);
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef(0);
@@ -47,11 +53,14 @@ export function PlayerView({ ed }: { ed: Editor }) {
       if (!player.alive()) ed.stopPresenting();
       else redraw.current();
     });
+    // Animated GIFs and playing videos.
+    const offImg = onImageLoad(() => redraw.current());
     player.restart();
     if (import.meta.env.DEV) (window as unknown as { iodPlayer: Player }).iodPlayer = player;
     return () => {
       off();
       offStore();
+      offImg();
       player.dispose();
       cancelAnimationFrame(frame.current);
       frame.current = 0;

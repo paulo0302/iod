@@ -1,3 +1,4 @@
+import { shiftRuns } from '../doc/text';
 // Runs a plugin. Its code runs in a worker inside a sandboxed iframe: an
 // opaque origin with no access to the app, its storage or the network (CSP).
 // The plugin reaches the document only through the calls below, which the
@@ -176,11 +177,11 @@ function patchOf(n: Pick<IodNode, 'type'>, raw: unknown): Partial<IodNode> {
         out.fontWeight = Math.round(clamp(finite(v, k), 100, 900) / 100) * 100;
         break;
       case 'textAlign':
-        out.textAlign = v === 'LEFT' || v === 'CENTER' || v === 'RIGHT' ? v : fail('textAlign: LEFT, CENTER ou RIGHT');
+        out.textAlign = v === 'LEFT' || v === 'CENTER' || v === 'RIGHT' || v === 'JUSTIFIED' ? v : fail('textAlign: LEFT, CENTER, RIGHT ou JUSTIFIED');
         break;
       case 'layoutMode':
         if (n.type !== 'FRAME') fail('layoutMode só vale para frames');
-        out.layoutMode = v === 'NONE' || v === 'HORIZONTAL' || v === 'VERTICAL' ? v : fail('layoutMode: NONE, HORIZONTAL ou VERTICAL');
+        out.layoutMode = v === 'NONE' || v === 'HORIZONTAL' || v === 'VERTICAL' || v === 'GRID' ? v : fail('layoutMode: NONE, HORIZONTAL, VERTICAL ou GRID');
         break;
       default:
         fail(`Propriedade desconhecida ou somente leitura: ${k}`);
@@ -350,7 +351,8 @@ export class PluginRun {
         const n = this.target(args[0]);
         const patch = patchOf(n, args[1]);
         this.edit(() => {
-          s.update(n.id, patch);
+          // Styled stretches follow the text a plugin changes.
+          s.update(n.id, typeof patch.text === 'string' ? { ...patch, runs: shiftRuns(n.runs, n.text, patch.text) } : patch);
           if (n.type === 'TEXT' && ('text' in patch || 'fontSize' in patch || 'fontWeight' in patch)) ed.fitText(n.id);
         });
         return view(s.get(n.id)!);

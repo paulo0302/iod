@@ -292,3 +292,77 @@ A barra inferior agrupa as ferramentas. O botão mostra a última ferramenta usa
   - O menu do grupo mostra e oculta comentários, anotações e medições.
 - **Ações** (Ctrl+K): uma busca com todas as ferramentas e comandos. Inclui seleção, organização, visualização, modos, arquivo e plugins. A busca ignora acentos; use as setas e Enter para escolher.
 - **Modo:** Design, Protótipo (Shift+E) ou Dev Mode (Shift+D). No Dev Mode a barra mostra só navegação, anotações e medições.
+
+## Etapa 7 — texto
+
+- **Fontes do computador:** o seletor de fonte lista as famílias instaladas e mostra cada nome na própria fonte. Digite para filtrar e escolha com as setas e Enter. No app de desktop a lista completa vem do sistema; no navegador, o IOD testa as fontes mais comuns.
+- **Estilos por trecho:** com o texto em edição, selecione caracteres (arrastando, com Shift+clique, duplo clique para uma palavra ou triplo para o parágrafo). Fonte, peso, tamanho, itálico, espaçamento entre letras, decoração, maiúsculas, cor e lista passam a valer só para o trecho. O painel mostra quantos caracteres estão selecionados, e usar o painel não fecha a edição. Sem trecho selecionado, a mudança vale para a camada inteira.
+- **Atalhos:**
+  - Ctrl+B: negrito
+  - Ctrl+I: itálico
+  - Ctrl+U: sublinhado
+  - Ctrl+Shift+X: tachado
+  - Ctrl+Shift+8: lista com marcadores
+  - Ctrl+Shift+7: lista numerada
+
+  Eles valem para o trecho selecionado ou, fora da edição, para as camadas de texto selecionadas.
+- **Parágrafos:** altura da linha, espaço entre parágrafos e alinhamento à esquerda, ao centro, à direita ou justificado. As listas têm recuo e numeração automática.
+- **Mais opções de texto:**
+  - decoração (sublinhado, tachado);
+  - maiúsculas (MAIÚSCULAS, minúsculas, Iniciais Maiúsculas, sem mudar o texto digitado);
+  - listas;
+  - truncar com "…", com limite de linhas opcional.
+- **Caixa de texto:** largura automática, altura automática ou **tamanho fixo**. Arrastar a borda de cima ou de baixo também fixa o tamanho. No tamanho fixo, o texto pode ser alinhado ao topo, ao centro ou à base.
+- O texto rico sai igual na exportação SVG. O CSS do Dev Mode inclui itálico, espaçamento, decoração, `text-transform`, listas e truncamento, e avisa quando há trechos com estilo próprio.
+
+## Etapa 8 — imagens, vídeo e desenho
+
+- **Ajuste da imagem:** no preenchimento de imagem, escolha entre Preencher, Ajustar, Recortar e Repetir. Em Repetir, o tamanho do bloco é definido em %.
+- **Recortar:** o botão Recortar (ou o modo Recortar) mostra a imagem inteira, esmaecida, em volta da camada.
+  - Arraste a imagem para reposicioná-la.
+  - Arraste um canto para mudar o tamanho, mantendo a proporção.
+  - Enter, Esc ou Concluir terminam o recorte.
+- **Girar 90°:** gira só a imagem, não a camada.
+- **Ajustes:** exposição, contraste, saturação, temperatura, matiz, realces e sombras, de −100 a 100.
+  - Um duplo clique no controle zera aquele ajuste.
+  - "Redefinir ajustes" zera todos.
+- **Trocar imagem:** troca o arquivo e mantém todos os ajustes.
+- **GIF animado:** se move no canvas e na apresentação.
+- **Vídeo:**
+  - Arquivos MP4 e WebM de até 100 MB entram como preenchimento, por arrastar, colar ou Imagem….
+  - No canvas aparece o primeiro quadro.
+  - Na apresentação do protótipo o vídeo toca em loop, sem som.
+- **Modo de desenho (lápis, Shift+P):** com o lápis ativo, uma barra acima da barra de ferramentas define o pincel, o perfil de largura, a espessura e a cor dos próximos traços.
+  - Pincéis: Liso, Áspero, Caligrafia (pena a 45°) e Pontilhado.
+  - Perfis de largura: Uniforme, Afinar nas pontas, Afinar no fim, Afinar no início e Engrossar no meio.
+  - Com caneta (stylus), a pressão define a largura ao longo do traço; desmarque "Pressão" para não usar.
+- **Pincel e perfil em traços existentes:** vetores e linhas selecionados mostram Pincel e Perfil de largura na seção Contorno.
+- **Exportação:**
+  - O SVG exportado sai igual ao canvas: imagens ajustadas ou giradas viram PNG, Repetir vira `<pattern>`, o vídeo sai como o quadro atual e os traços de pincel viram formas preenchidas.
+  - A área exportada agora inclui a espessura dos contornos.
+
+## Etapa 9 — layout avançado
+
+- **Quebra de linha (wrap):** no auto layout horizontal, o botão ↵ manda para a linha de baixo os itens que não cabem na largura.
+  - Há espaço entre linhas próprio, que também pode ser "Auto" (distribuir linhas).
+  - O alinhamento vale para cada linha e para o bloco de linhas.
+  - Itens que preenchem dividem a sobra da sua linha.
+- **Grade:** a terceira direção (⊞) organiza os itens em colunas e linhas.
+  - Ao ativar, o IOD escolhe uma grade quase quadrada para os itens.
+  - Colunas e linhas podem ser **Flexíveis** (dividem o espaço livre pelo peso, como `fr`), **Fixas** (em px) ou **Abraçar** (do tamanho do conteúdo).
+  - Há espaço separado entre colunas e entre linhas.
+  - As linhas crescem sozinhas quando os itens não cabem.
+  - Com uma grade ou um item dela selecionado, as células aparecem tracejadas no canvas.
+- **Célula da grade:** o item ocupa a próxima célula livre (posição automática) ou uma linha e coluna escolhidas.
+  - Pode ocupar várias colunas e linhas.
+  - Fica num dos 9 pontos da célula, ou preenche a célula quando a largura ou a altura está em "Preencher contêiner".
+  - Arrastar um item para uma célula o coloca nela.
+- **Largura e altura mín./máx.:** valem para frames com auto layout e para os itens deles.
+  - Um frame que abraça o conteúdo para no máximo.
+  - Itens que preenchem respeitam os limites, e a sobra vai para os outros.
+- **Linha de base:** no layout horizontal, alinha os itens pela primeira linha de texto (frames usam o primeiro texto dentro deles).
+- **Mais opções de layout:**
+  - incluir contornos no layout (as margens deixam espaço para o contorno do frame, e os contornos dos itens ocupam espaço);
+  - empilhamento "primeiro por cima", útil com espaçamento negativo.
+- **Restrições dentro do auto layout:** camadas com posição absoluta acompanham o frame pelas restrições delas quando ele muda de tamanho.
+- O CSS do Dev Mode traz `display: grid` com as colunas, linhas e posições, `flex-wrap`, `align-content`, `align-items: baseline` e `min-`/`max-width`/`height`.

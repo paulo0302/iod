@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { M, Pt, ap, mul, unionBounds, worldMatrix, worldBounds } from '../doc/geom';
-import { FONT_STACK, gridBands } from '../doc/types';
+import { M, Pt, ap, inv, mul, unionBounds, worldMatrix, worldBounds } from '../doc/geom';
+import { gridBands } from '../doc/types';
+import { familyCss } from '../render/text';
 import { hexRgba } from '../render/paint';
 import { Editor, PointerInfo } from '../editor/editor';
 import { onImageLoad } from '../render/images';
-import { drawPage } from '../render/renderer';
-import { shapePath } from '../render/shapes';
+import { drawPage, paintPicture } from '../render/renderer';
+import { pathData, shapePath } from '../render/shapes';
+import { isDrawStroke, strokeOutline } from '../render/brush';
 import { useEditor } from './hooks';
 import { isSealed } from '../editor/components';
+import { gridPlan } from '../editor/layout';
 import { COMPONENT_DRAG } from './Assets';
 import { connectionsOn } from '../editor/prototype';
 
@@ -231,7 +234,8 @@ interface Label {
 
 function info(e: React.PointerEvent | React.MouseEvent, el: HTMLElement): PointerInfo {
   const r = el.getBoundingClientRect();
-  return { sx: e.clientX - r.left, sy: e.clientY - r.top, button: e.button, shift: e.shiftKey, alt: e.altKey, mod: e.ctrlKey || e.metaKey };
+  const pe = 'pointerType' in e ? e : null;
+  return { sx: e.clientX - r.left, sy: e.clientY - r.top, button: e.button, shift: e.shiftKey, alt: e.altKey, mod: e.ctrlKey || e.metaKey, pressure: pe?.pressure, pen: pe?.pointerType === 'pen' };
 }
 
 /** A curved arrow between two screen rects, leaving the side that faces the target. */
@@ -418,26 +422,118 @@ function drawSlices(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
   ctx.restore();
 }
 
+/** Cropping an image: the whole picture faintly, its box and corner handles. */
+function drawCrop(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
+  const c = ed.cropEdit;
+  const n = c && ed.store.get(c.id);
+  const f = n?.fills[c!.index];
+  if (!n || f?.type !== 'IMAGE' || !f.crop) return;
+  const z = ed.cam.zoom;
+  const m = mul([z, 0, 0, z, ed.cam.x, ed.cam.y] as M, worldMatrix(ed.store, n.id));
+  const [x, y, w, h] = [f.crop[0] * n.w, f.crop[1] * n.h, f.crop[2] * n.w, f.crop[3] * n.h];
+  ctx.save();
+  ctx.setTransform(dpr * m[0], dpr * m[1], dpr * m[2], dpr * m[3], dpr * m[4], dpr * m[5]);
+  const pic = paintPicture(ed.store, f);
+  if (pic) {
+    ctx.globalAlpha = 0.35;
+    ctx.drawImage(pic.src, x, y, w, h);
+    ctx.globalAlpha = 1;
+  }
+  ctx.lineWidth = 1 / z;
+  ctx.strokeStyle = ACCENT;
+  ctx.strokeRect(x, y, w, h);
+  ctx.setLineDash([4 / z, 3 / z]);
+  ctx.strokeRect(0, 0, n.w, n.h);
+  ctx.setLineDash([]);
+  const s = 8 / z;
+  for (const [hx, hy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(hx - s / 2, hy - s / 2, s, s);
+    ctx.strokeRect(hx - s / 2, hy - s / 2, s, s);
+  }
+  ctx.restore();
+}
+
+/** The text being edited: its box, the selected characters and the caret. */
+function drawTextEditing(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
+  const t = ed.textCaret();
+  if (!t) return;
+  const n = ed.store.get(ed.editingText!)!;
+  const z = ed.cam.zoom;
+  const m = mul([z, 0, 0, z, ed.cam.x, ed.cam.y] as M, t.m);
+  ctx.save();
+  ctx.setTransform(dpr * m[0], dpr * m[1], dpr * m[2], dpr * m[3], dpr * m[4], dpr * m[5]);
+  const px = 1 / z;
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = px;
+  ctx.strokeRect(0, 0, n.w, n.h);
+  ctx.fillStyle = 'rgba(20,184,166,0.28)';
+  for (const r of t.rects) ctx.fillRect(r.x, r.y, r.w, r.h);
+  if (!t.rects.length && caretOn) {
+    ctx.fillStyle = ACCENT;
+    ctx.fillRect(t.caret.x - px / 2, t.caret.y, Math.max(px, 1.5 * px), t.caret.h);
+  }
+  ctx.restore();
+}
+/** Caret blink phase (toggled by a timer while a text is being edited). */
+let caretOn = true;
+const NL = String.fromCharCode(10);
+/** The last pointer press was in the properties panel (the edited text stays open). */
+let lastDownInPanel = false;
+window.addEventListener('pointerdown', (e) => (lastDownInPanel = !!(e.target as Element | null)?.closest?.('.right-panel')), true);
+
 /** The pencil stroke being drawn. */
 function drawPencil(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
-  const pts = ed.pencil?.pts;
-  if (!pts || pts.length < 2) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const n = ed.pencilPreview();
+  if (!n) return;
+  // Drawn as it will look: brush, width profile and pressure, in world units.
+  const z = ed.cam.zoom;
   ctx.save();
-  ctx.strokeStyle = '#000';
-  ctx.lineWidth = 2 * ed.cam.zoom;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath();
-  pts.forEach((p, i) => {
-    const q = ed.toScreen(p);
-    if (i) ctx.lineTo(q.x, q.y);
-    else ctx.moveTo(q.x, q.y);
-  });
-  ctx.stroke();
+  ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * ed.cam.x, dpr * ed.cam.y);
+  if (isDrawStroke(n)) {
+    ctx.fillStyle = ed.draw.color;
+    ctx.fill(new Path2D(strokeOutline(n)));
+  } else {
+    ctx.strokeStyle = ed.draw.color;
+    ctx.lineWidth = n.strokeWeight;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.stroke(new Path2D(pathData(n)));
+  }
   ctx.restore();
 }
 
 /** Layout grids of the visible frames on the page, over their content and clipped to them. */
+/** The cells of selected grid frames (or of the grid a selected item sits in), dashed. */
+function drawAutoGrids(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
+  const store = ed.store;
+  const screen: M = [ed.cam.zoom, 0, 0, ed.cam.zoom, ed.cam.x, ed.cam.y];
+  const frames = new Set<string>();
+  for (const id of ed.selection) {
+    const n = store.get(id);
+    if (n?.layoutMode === 'GRID') frames.add(id);
+    const p = store.get(n?.parent);
+    if (p?.layoutMode === 'GRID') frames.add(p.id);
+  }
+  for (const id of frames) {
+    const f = store.get(id)!;
+    const plan = gridPlan(store, f);
+    const m = mul(screen, worldMatrix(store, id));
+    const s = Math.hypot(m[0], m[1]);
+    ctx.save();
+    ctx.setTransform(dpr * m[0], dpr * m[1], dpr * m[2], dpr * m[3], dpr * m[4], dpr * m[5]);
+    ctx.strokeStyle = 'rgba(236, 72, 153, 0.8)';
+    ctx.fillStyle = 'rgba(236, 72, 153, 0.06)';
+    ctx.lineWidth = 1 / s;
+    ctx.setLineDash([3 / s, 3 / s]);
+    for (const r of plan.rows)
+      for (const c of plan.cols) {
+        ctx.fillRect(c.at, r.at, c.size, r.size);
+        ctx.strokeRect(c.at, r.at, c.size, r.size);
+      }
+    ctx.restore();
+  }
+}
+
 function drawLayoutGrids(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
   const store = ed.store;
   const screen: M = [ed.cam.zoom, 0, 0, ed.cam.zoom, ed.cam.x, ed.cam.y];
@@ -493,8 +589,9 @@ function draw(canvas: HTMLCanvasElement, ed: Editor, labels: Label[]) {
   ctx.fillRect(0, 0, w, h);
 
   ctx.setTransform(dpr * cam.zoom, 0, 0, dpr * cam.zoom, dpr * cam.x, dpr * cam.y);
-  drawPage(ctx, store, page.id, { hideId: ed.editingText });
+  drawPage(ctx, store, page.id);
   if (ed.showGrids && !ed.devMode) drawLayoutGrids(ctx, ed, dpr);
+  if (!ed.devMode) drawAutoGrids(ctx, ed, dpr);
 
   // ---- Overlay (screen space) ----
   const screen: M = [cam.zoom, 0, 0, cam.zoom, cam.x, cam.y];
@@ -658,6 +755,8 @@ function draw(canvas: HTMLCanvasElement, ed: Editor, labels: Label[]) {
   if (!ed.devMode) drawSlices(ctx, ed, dpr);
   drawMeasurements(ctx, ed, dpr);
   drawPencil(ctx, ed, dpr);
+  drawTextEditing(ctx, ed, dpr);
+  drawCrop(ctx, ed, dpr);
   drawToolOverlays(ctx, ed, dpr);
   if (ed.rulers) drawRulers(ctx, ed, dpr);
 }
@@ -719,18 +818,86 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
     return () => el.removeEventListener('wheel', onWheel);
   }, [ed]);
 
-  // Focus the in-place text editor when it opens.
+  // Focus the in-place text editor when it opens; keep the editor told where its caret is; blink it.
   useEffect(() => {
-    if (ed.editingText && ta.current) {
-      ta.current.focus();
-      ta.current.select();
-    }
-  }, [ed.editingText]);
+    if (!ed.editingText || !ta.current) return;
+    const t = ta.current;
+    t.focus();
+    t.select();
+    const sync = () => {
+      if (document.activeElement === t) ed.setTextSel(t.selectionStart, t.selectionEnd);
+    };
+    document.addEventListener('selectionchange', sync);
+    const blink = window.setInterval(() => {
+      caretOn = document.activeElement === t ? !caretOn : true;
+      ed.emit();
+    }, 530);
+    return () => {
+      document.removeEventListener('selectionchange', sync);
+      window.clearInterval(blink);
+      caretOn = true;
+    };
+  }, [ed, ed.editingText]);
+  /** A crop drag: moving the picture, or scaling it from a corner (the opposite one stays). */
+  const cropDrag = useRef<{ kind: 'move' | 'scale'; start: Pt; crop: [number, number, number, number]; corner: [number, number] } | null>(null);
+  const cropLocal = (sx: number, sy: number) => {
+    const n = ed.store.get(ed.cropEdit!.id)!;
+    const w = ed.toWorld(sx, sy);
+    const p = ap(inv(worldMatrix(ed.store, n.id)), w.x, w.y);
+    return { n, p };
+  };
+  /** Where a pointer drag inside the edited text started (character position). */
+  const textDrag = useRef<number | null>(null);
+  const selectText = (a: number, b: number) => {
+    const t = ta.current;
+    if (!t) return;
+    t.focus();
+    t.setSelectionRange(Math.min(a, b), Math.max(a, b), b < a ? 'backward' : 'forward');
+    caretOn = true;
+    ed.setTextSel(a, b);
+  };
 
   const onDown = (e: React.PointerEvent) => {
     const el = canvas.current!;
     el.setPointerCapture(e.pointerId);
     const p = info(e, el);
+    if (ed.cropEdit && e.button === 0 && !ed.spaceDown) {
+      const { n, p: lp } = cropLocal(p.sx, p.sy);
+      const f = n.fills[ed.cropEdit.index];
+      if (f?.crop) {
+        const [x, y, w, h] = [f.crop[0] * n.w, f.crop[1] * n.h, f.crop[2] * n.w, f.crop[3] * n.h];
+        const tol = 8 / ed.cam.zoom;
+        const corners: [number, number][] = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+        const hit = corners.findIndex(([cx, cy]) => Math.abs(lp.x - cx) <= tol && Math.abs(lp.y - cy) <= tol);
+        if (hit >= 0) {
+          cropDrag.current = { kind: 'scale', start: lp, crop: f.crop, corner: corners[3 - hit] };
+          return;
+        }
+        if (lp.x >= x && lp.x <= x + w && lp.y >= y && lp.y <= y + h) {
+          cropDrag.current = { kind: 'move', start: lp, crop: f.crop, corner: [0, 0] };
+          return;
+        }
+      }
+    }
+    if (ed.editingText && e.button === 0 && ed.onEditingText(ed.toWorld(p.sx, p.sy))) {
+      // Inside the text being edited: place the caret, pick a word (double) or paragraph (triple).
+      const i = ed.textIndexAt(ed.toWorld(p.sx, p.sy)) ?? 0;
+      const text = ed.store.get(ed.editingText)!.text;
+      if (e.detail === 2) {
+        const w = ed.wordAround(i);
+        selectText(w.a, w.b);
+      } else if (e.detail >= 3) {
+        const a = text.lastIndexOf(NL, i - 1) + 1;
+        const b = text.indexOf(NL, i);
+        selectText(a, b < 0 ? text.length : b);
+      } else {
+        const t = ta.current!;
+        const anchor = e.shiftKey ? (t.selectionDirection === 'backward' ? t.selectionEnd : t.selectionStart) : i;
+        textDrag.current = anchor;
+        selectText(anchor, i);
+      }
+      return;
+    }
     if (ed.tool === 'MEASURE' && e.button === 0) {
       const hit = measureHits.find((h) => p.sx >= h.x && p.sx <= h.x + h.w && p.sy >= h.y && p.sy <= h.y + h.h);
       if (hit) return ed.removeMeasure(hit.id);
@@ -744,6 +911,35 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
   const onMove = (e: React.PointerEvent) => {
     const el = canvas.current!;
     const p = info(e, el);
+    const cd = cropDrag.current;
+    if (cd && ed.cropEdit) {
+      const { n, p: lp } = cropLocal(p.sx, p.sy);
+      const [x0, y0, w0, h0] = cd.crop;
+      if (cd.kind === 'move') {
+        ed.setCrop([x0 + (lp.x - cd.start.x) / n.w, y0 + (lp.y - cd.start.y) / n.h, w0, h0]);
+      } else {
+        // Keep the picture's proportions; the corner opposite the handle stays put.
+        const [ax, ay] = cd.corner;
+        const k = Math.max(Math.abs(lp.x - ax) / (w0 * n.w), Math.abs(lp.y - ay) / (h0 * n.h), 0.02);
+        const nw = w0 * n.w * k,
+          nh = h0 * n.h * k;
+        const nx = lp.x < ax ? ax - nw : ax,
+          ny = lp.y < ay ? ay - nh : ay;
+        ed.setCrop([nx / n.w, ny / n.h, nw / n.w, nh / n.h]);
+      }
+      el.style.cursor = cd.kind === 'move' ? 'move' : 'nwse-resize';
+      return;
+    }
+    if (textDrag.current != null) {
+      const i = ed.textIndexAt(ed.toWorld(p.sx, p.sy));
+      if (i != null) selectText(textDrag.current, i);
+      el.style.cursor = 'text';
+      return;
+    }
+    if (ed.editingText && ed.onEditingText(ed.toWorld(p.sx, p.sy))) {
+      el.style.cursor = 'text';
+      return;
+    }
     ed.pointerMove(p);
     if (!ed.dragging) {
       const label = ed.picking && labels.current.find((l) => p.sx >= l.x && p.sx <= l.x + l.w && p.sy >= l.y && p.sy <= l.y + l.h);
@@ -754,7 +950,17 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
     }
     el.style.cursor = ed.cursorAt(p.sx, p.sy);
   };
-  const onUp = (e: React.PointerEvent) => ed.pointerUp(info(e, canvas.current!));
+  const onUp = (e: React.PointerEvent) => {
+    if (cropDrag.current) {
+      cropDrag.current = null;
+      return;
+    }
+    if (textDrag.current != null) {
+      textDrag.current = null;
+      return;
+    }
+    ed.pointerUp(info(e, canvas.current!));
+  };
 
   // In-place text editor geometry.
   const editing = ed.editingText ? ed.store.get(ed.editingText) : null;
@@ -768,10 +974,10 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
     taStyle = {
       left: p.x,
       top: p.y,
-      width: editing.textAutoResize === 'HEIGHT' ? editing.w * z : Math.max(editing.w, 4) * z + editing.fontSize * z,
+      width: editing.textAutoResize !== 'WIDTH_AND_HEIGHT' ? editing.w * z : Math.max(editing.w, 4) * z + editing.fontSize * z,
       height: editing.h * z + 2,
       transform: rot ? `rotate(${rot}deg)` : undefined,
-      font: `${editing.fontWeight} ${editing.fontSize * z}px ${FONT_STACK[editing.fontFamily]}`,
+      font: `${editing.fontWeight} ${editing.fontSize * z}px ${familyCss(editing.fontFamily)}`,
       lineHeight: editing.lineHeight,
       textAlign: editing.textAlign.toLowerCase() as 'left' | 'center' | 'right',
       color: fill ? fill.color : '#000',
@@ -797,7 +1003,7 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
           const r = wrap.current!.getBoundingClientRect();
           return ed.createInstance(comp, ed.toWorld(e.clientX - r.left, e.clientY - r.top));
         }
-        const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+        const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/') || f.type === 'video/mp4' || f.type === 'video/webm');
         if (!files.length) return;
         e.preventDefault();
         const r = wrap.current!.getBoundingClientRect();
@@ -811,7 +1017,12 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
-        onDoubleClick={(e) => ed.doubleClick(info(e, canvas.current!))}
+        onDoubleClick={(e) => !ed.editingText && ed.doubleClick(info(e, canvas.current!))}
+        onMouseDown={(e) => {
+          // Clicks inside the edited text must not take the focus from its input box.
+          const r = canvas.current!.getBoundingClientRect();
+          if (ed.editingText && ed.onEditingText(ed.toWorld(e.clientX - r.left, e.clientY - r.top))) e.preventDefault();
+        }}
         onPointerLeave={() => {
           if (ed.hover && !ed.dragging) {
             ed.hover = null;
@@ -828,12 +1039,34 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
           value={editing.text}
           spellCheck={false}
           onChange={(e) => ed.setText(editing.id, e.target.value)}
-          onBlur={() => ed.finishTextEdit()}
+          onSelect={(e) => ed.setTextSel(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
+          onBlur={() => {
+            // Styling the selected characters from the properties panel keeps the text open.
+            if (lastDownInPanel) return;
+            ed.finishTextEdit();
+          }}
           onKeyDown={(e) => {
             e.stopPropagation();
+            caretOn = true;
             if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
               e.preventDefault();
               ed.finishTextEdit();
+              return;
+            }
+            const mod = e.ctrlKey || e.metaKey;
+            const k = e.key.toLowerCase();
+            const toggle = !mod || e.altKey
+              ? null
+              : k === 'b' && !e.shiftKey ? 'bold'
+              : k === 'i' && !e.shiftKey ? 'italic'
+              : k === 'u' && !e.shiftKey ? 'underline'
+              : k === 'x' && e.shiftKey ? 'strike'
+              : e.code === 'Digit8' && e.shiftKey ? 'bullet'
+              : e.code === 'Digit7' && e.shiftKey ? 'number'
+              : null;
+            if (toggle) {
+              e.preventDefault();
+              ed.toggleTextStyle(toggle);
             }
           }}
         />

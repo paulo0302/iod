@@ -117,7 +117,7 @@ export function DevPanel({ onExport }: { onExport: (ids: string[], scale: number
       .map((p, i) => {
         const note = varName(key) ?? styleById(s, styleId)?.name;
         if (p.type === 'SOLID') return row(PAINT_KIND.SOLID, cssColor(p.color, p.opacity), `${key}${i}`, { swatch: cssColor(p.color, p.opacity), note });
-        if (p.type === 'IMAGE') return row(PAINT_KIND.IMAGE, p.scaleMode === 'FIT' ? 'ajustar' : 'preencher', `${key}${i}`, { note });
+        if (p.type === 'IMAGE') return row(PAINT_KIND.IMAGE, { FILL: 'preencher', FIT: 'ajustar', CROP: 'recortar', TILE: 'repetir' }[p.scaleMode ?? 'FILL'], `${key}${i}`, { note });
         const stops = (p.stops ?? []).map((st) => `${cssColor(st.color, st.opacity * p.opacity)} ${Math.round(st.pos * 100)}%`).join(', ');
         return row(PAINT_KIND[p.type], stops, `${key}${i}`, { swatch: `linear-gradient(90deg, ${(p.stops ?? []).map((st) => cssColor(st.color, st.opacity)).join(', ')})`, note });
       });
@@ -163,10 +163,14 @@ export function DevPanel({ onExport }: { onExport: (ids: string[], scale: number
       {isAutoLayout(n) && (
         <Section title="Layout automático">
           <div className="dev-grid">
-            {row('Direção', n.layoutMode === 'HORIZONTAL' ? 'horizontal' : 'vertical', 'dir')}
-            {row('Espaço', n.spaceBetween ? 'automático' : len(n.itemSpacing), 'gap', { note: varName('itemSpacing') })}
+            {row('Direção', n.layoutMode === 'GRID' ? 'grade' : n.layoutMode === 'HORIZONTAL' ? (n.layoutWrap ? 'horizontal, quebrando linhas' : 'horizontal') : 'vertical', 'dir')}
+            {n.layoutMode === 'GRID' && row('Grade', `${Math.max(1, n.gridColumns.length)} colunas × ${Math.max(1, n.gridRows.length)} linhas`, 'gridsize')}
+            {row(n.layoutMode === 'GRID' ? 'Espaço entre colunas' : 'Espaço', n.spaceBetween && n.layoutMode !== 'GRID' ? 'automático' : len(n.itemSpacing), 'gap', { note: varName('itemSpacing') })}
+            {(n.layoutMode === 'GRID' || n.layoutWrap) && row(n.layoutMode === 'GRID' ? 'Espaço entre linhas' : 'Espaço entre linhas quebradas', n.counterSpaceBetween && n.layoutMode !== 'GRID' ? 'automático' : len(n.counterSpacing), 'rowgap')}
             {row('Margens', [n.paddingTop, n.paddingRight, n.paddingBottom, n.paddingLeft].map(len).join(' '), 'pad')}
-            {row('Alinhamento', `${ALIGN[n.primaryAlign]} · ${ALIGN[n.counterAlign]}`, 'align')}
+            {n.layoutMode !== 'GRID' && row('Alinhamento', `${ALIGN[n.primaryAlign]} · ${n.counterAlign === 'BASELINE' ? 'linha de base' : ALIGN[n.counterAlign]}`, 'align')}
+            {n.strokesIncluded && row('Contornos', 'incluídos no layout', 'strokes')}
+            {n.reverseZ && row('Empilhamento', 'primeiro item por cima', 'z')}
           </div>
         </Section>
       )}

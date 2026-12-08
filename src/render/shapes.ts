@@ -1,5 +1,5 @@
 import { Pt } from '../doc/geom';
-import { FONT_STACK, IodNode } from '../doc/types';
+import { IodNode } from '../doc/types';
 import { localPoints, vectorPathData } from '../doc/vector';
 
 const f = (v: number) => +v.toFixed(3);
@@ -37,6 +37,8 @@ export function pathData(n: IodNode): string {
 
 export const shapePath = (n: IodNode) => new Path2D(pathData(n));
 
+const measureCtx = document.createElement('canvas').getContext('2d')!;
+
 /** Is a local point on the node's filled area or within `tol` of its outline? */
 export function hitShape(n: IodNode, p: Pt, tol: number): boolean {
   const path = shapePath(n);
@@ -58,48 +60,5 @@ export function polygonPoints(n: IodNode) {
   return pts;
 }
 
-// ---- Text layout -------------------------------------------------------
-
-const measureCtx = document.createElement('canvas').getContext('2d')!;
-export const fontCss = (n: Pick<IodNode, 'fontWeight' | 'fontSize' | 'fontFamily'>) =>
-  `${n.fontWeight} ${n.fontSize}px ${FONT_STACK[n.fontFamily] ?? FONT_STACK.Inter}`;
-
-export interface TextLayout {
-  lines: { text: string; width: number }[];
-  width: number;
-  height: number;
-  lineHeightPx: number;
-}
-
-export function layoutText(n: IodNode, override?: Partial<IodNode>): TextLayout {
-  const t = { ...n, ...override };
-  measureCtx.font = fontCss(t);
-  const lineHeightPx = t.fontSize * t.lineHeight;
-  const lines: { text: string; width: number }[] = [];
-  const paragraphs = (t.text || '').split('\n');
-  for (const para of paragraphs) {
-    if (t.textAutoResize === 'WIDTH_AND_HEIGHT') {
-      lines.push({ text: para, width: measureCtx.measureText(para).width });
-      continue;
-    }
-    // Wrap words to the fixed width.
-    const words = para.split(/(\s+)/);
-    let cur = '';
-    for (const word of words) {
-      const next = cur + word;
-      if (cur && measureCtx.measureText(next).width > t.w && word.trim()) {
-        lines.push({ text: cur.trimEnd(), width: measureCtx.measureText(cur.trimEnd()).width });
-        cur = word.trimStart();
-      } else cur = next;
-    }
-    lines.push({ text: cur, width: measureCtx.measureText(cur).width });
-  }
-  const width = t.textAutoResize === 'WIDTH_AND_HEIGHT' ? Math.max(1, ...lines.map((l) => l.width)) : t.w;
-  return { lines, width: Math.ceil(width), height: Math.max(lineHeightPx, lines.length * lineHeightPx), lineHeightPx };
-}
-
-/** Size a text node should have for its content. */
-export function textSize(n: IodNode, override?: Partial<IodNode>) {
-  const l = layoutText(n, override);
-  return { w: l.width, h: Math.ceil(l.height) };
-}
+// Text layout lives in ./text.
+export { layoutText, textSize } from './text';

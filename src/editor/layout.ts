@@ -272,8 +272,8 @@ function layoutFlow(store: DocStore, f: IodNode, hold: Set<string>) {
   const fr = store.get(f.id)!;
   const main = (row ? fr.w : fr.h) - pm0 - pm1;
   const cross = (row ? fr.h : fr.w) - pc0 - pc1;
-  // Without wrapping the single line spans the whole frame.
-  if (!wrap && lineInfo[0]) lineInfo[0].size = Math.max(lineInfo[0].size, cross);
+  // Without wrapping the single line is the frame: fill items match it even when a hugging sibling overflows.
+  if (!wrap && lineInfo[0]) lineInfo[0].size = cross;
 
   // 5. Fill across: the line's height (or the frame's, without wrapping).
   lines.forEach((line, li) => {

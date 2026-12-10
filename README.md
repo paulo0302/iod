@@ -15,6 +15,12 @@ Editor de design pessoal para desktop e navegador (Electron + React + Canvas). F
 - `npm run web`: só no navegador, em http://127.0.0.1:5173.
 - `npm run dist:win`: gera o instalador do Windows na pasta `release`.
 
+## Lançar uma versão
+
+Para lançar uma versão nova, rode `npm version patch` (correções; use `minor` para recursos novos ou `major` para mudanças grandes) e depois `git push --follow-tags`.
+
+O comando aumenta a versão no `package.json`, faz o commit e cria a tag (por exemplo, `v0.1.1`). Quando a tag chega ao GitHub, o workflow "Lançar versão" gera o instalador do Windows e publica o release com ele, em cerca de 5 minutos. O site também se atualiza, porque o push vai para a `main`.
+
 ## Etapa 1
 
 ### Parte A

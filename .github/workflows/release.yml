@@ -1,0 +1,40 @@
+# Builds the Windows installer and publishes it as a GitHub release when a
+# version tag (v1.2.3) is pushed. Make one with: npm version patch && git push --follow-tags
+name: Lançar versão
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: A tag confere com a versão do package.json
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "A tag $GITHUB_REF_NAME não confere com a versão $v do package.json."; exit 1; fi
+      - run: npm ci
+      - run: npm run dist:win
+      - name: Publicar o release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          cat > notes.md <<EOF
+          **Windows:** baixe \`IOD-Setup-$v.exe\` abaixo e instale. Arquivos \`.iod\` abrem no IOD com duplo clique.
+          O instalador não tem assinatura digital: se o Windows mostrar "O Windows protegeu o computador", clique em "Mais informações" e depois em "Executar assim mesmo".
+
+          **Navegador:** https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/ — no Chrome ou no Edge dá para instalar como app e usar offline.
+          EOF
+          gh release create "$GITHUB_REF_NAME" "release/IOD-Setup-$v.exe" --title "IOD $v" --notes-file notes.md --generate-notes

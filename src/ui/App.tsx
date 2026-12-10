@@ -9,6 +9,7 @@ import { DocumentView, isTyping } from './DocumentView';
 import { Home } from './Home';
 import { TabBar } from './TabBar';
 import { FileCmd } from './TopBar';
+import { fileHost, isWebPath, openHandle } from '../webfiles';
 
 const UNTITLED = 'Sem título';
 const TABS_KEY = 'iod.openTabs';
@@ -72,13 +73,13 @@ export function App() {
   }, []);
 
   const openDialog = useCallback(async () => {
-    if (window.iod) {
-      const f = await window.iod.openFile();
+    if (fileHost) {
+      const f = await fileHost.openFile();
       if (!f) return;
       const s = openDoc(f.content, { kind: 'file', path: f.path, name: f.name.replace(/\.iod$/i, '') });
       await s.touchRecent();
     } else {
-      // Browser: an opened file becomes a draft kept in this browser.
+      // Browser without file access: an opened file becomes a draft kept in this browser.
       const f = await pickFileInBrowser();
       if (!f) return;
       const s = openDoc(f.content, { kind: 'draft', path: null, name: f.name.replace(/\.iod$/i, '') });
@@ -86,6 +87,22 @@ export function App() {
       await s.touchRecent();
     }
   }, [openDoc]);
+
+  // Installed web app: .iod files the system opens with IOD arrive here.
+  useEffect(() => {
+    if (window.iod || !window.launchQueue) return;
+    window.launchQueue.setConsumer(async ({ files }) => {
+      for (const h of files) {
+        if (h.kind !== 'file') continue;
+        try {
+          const f = await openHandle(h as FileSystemFileHandle);
+          await openDoc(f.content, { kind: 'file', path: f.path, name: f.name.replace(/\.iod$/i, '') }).touchRecent();
+        } catch (err) {
+          fail(err);
+        }
+      }
+    });
+  }, [openDoc, fail]);
 
   const loadRecent = useCallback(
     async (r: RecentFile, activate = true): Promise<boolean> => {
@@ -99,7 +116,7 @@ export function App() {
         openDoc(text, { kind: 'draft', path: null, name: r.name }, r.thumb, activate);
       } else {
         const f = await workspace.openRecentFile(r.key);
-        if (!f) return say(`Arquivo não encontrado: ${r.path ?? r.name}`), false;
+        if (!f) return say(isWebPath(r.path) ? `Não foi possível abrir “${r.name}”: o arquivo mudou de lugar ou o acesso não foi permitido.` : `Arquivo não encontrado: ${r.path ?? r.name}`), false;
         openDoc(f.content, { kind: 'file', path: f.path, name: f.name.replace(/\.iod$/i, '') }, r.thumb, activate);
       }
       return true;

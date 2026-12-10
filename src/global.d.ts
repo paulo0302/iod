@@ -26,4 +26,17 @@ interface IodDesktopApi {
 }
 interface Window {
   iod?: IodDesktopApi;
+  // File System Access API (Chrome, Edge).
+  showOpenFilePicker(o?: { types?: FilePickerType[]; multiple?: boolean }): Promise<FileSystemFileHandle[]>;
+  showSaveFilePicker(o?: { suggestedName?: string; types?: FilePickerType[] }): Promise<FileSystemFileHandle>;
+  /** Installed web app: files the system opens with it. */
+  launchQueue?: { setConsumer(cb: (p: { files: readonly FileSystemHandle[] }) => void): void };
+}
+interface FilePickerType {
+  description: string;
+  accept: Record<string, string[]>;
+}
+interface FileSystemHandle {
+  queryPermission(o: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
+  requestPermission(o: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
 }

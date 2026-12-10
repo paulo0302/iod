@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { DocSession } from '../session';
 import { Icon } from './icons';
+import { isWebPath } from '../webfiles';
 
 function Tab({ session, active, onSelect, onClose }: { session: DocSession; active: boolean; onSelect: () => void; onClose: () => void }) {
   useSyncExternalStore(session.subscribe, session.getVersion);
@@ -10,7 +11,7 @@ function Tab({ session, active, onSelect, onClose }: { session: DocSession; acti
       className={'tab' + (active ? ' on' : '')}
       role="tab"
       aria-selected={active}
-      title={session.file.path ?? session.file.name}
+      title={isWebPath(session.file.path) ? session.file.name : (session.file.path ?? session.file.name)}
       onClick={onSelect}
       onAuxClick={(e) => e.button === 1 && onClose()}
     >

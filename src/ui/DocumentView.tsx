@@ -23,6 +23,7 @@ import { fullTime } from './time';
 import { Toolbar } from './Toolbar';
 import { FileCmd, TopBar } from './TopBar';
 import { VersionPanel } from './VersionPanel';
+import { fileHost } from '../webfiles';
 
 /** The prototype player, over everything while the live editor presents. */
 function PlayerHost() {
@@ -89,8 +90,8 @@ export function DocumentView(props: {
       const base = ids.length === 1 ? store.get(ids[0])!.name : session.file.name;
       // Base name without extension: the save dialog appends the format's own.
       const stem = `${base.replace(/[\\/:*?"<>|]/g, '_')}${scale !== 1 && fmt !== 'svg' && fmt !== 'pdf' ? `@${scale}x` : ''}`;
-      if (window.iod) {
-        const r = await window.iod.exportFile({ data: await blob.arrayBuffer(), suggestedName: stem, ext: fmt });
+      if (fileHost) {
+        const r = await fileHost.exportFile({ data: await blob.arrayBuffer(), suggestedName: stem, ext: fmt });
         if (r) say(`Exportado: ${r.name}`);
       } else {
         downloadInBrowser(`${stem}.${fmt}`, blob);

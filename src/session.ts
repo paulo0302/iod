@@ -4,12 +4,13 @@ import { DocStore } from './doc/store';
 import { IodDocument, newId } from './doc/types';
 import { Editor } from './editor/editor';
 import { deserialize, downloadInBrowser, renderThumbnail, serialize } from './fileio';
+import { fileHost } from './webfiles';
 import { DocKind, VersionMeta, Workspace } from './workspace';
 
 export interface DocFile {
   kind: DocKind;
   name: string;
-  /** Desktop files only. */
+  /** Saved files only: a desktop path, or "web:<id>" for a browser file handle. */
   path: string | null;
 }
 
@@ -91,15 +92,15 @@ export class DocSession {
   /** Save (Ctrl+S) or save as. Returns a message for the user, or null when cancelled. */
   async save(asNew: boolean): Promise<string | null> {
     this.editor.finishTextEdit();
-    if (!window.iod) {
-      // Browser: drafts are already kept; "save as" downloads a copy.
+    if (!fileHost) {
+      // Browser without file access: drafts are already kept; "save as" downloads a copy.
       await this.flush();
       if (!asNew) return 'Salvo automaticamente neste navegador';
       downloadInBrowser(`${this.file.name}.iod`, new Blob([serialize(this.store.doc)], { type: 'application/json' }));
       return 'Cópia baixada';
     }
     const content = serialize(this.store.doc);
-    const r = await window.iod.saveFile({ path: asNew ? null : this.file.path, content, suggestedName: this.file.name });
+    const r = await fileHost.saveFile({ path: asNew ? null : this.file.path, content, suggestedName: this.file.name });
     if (!r) return null;
     clearTimeout(this.timer);
     this.file = { kind: 'file', path: r.path, name: r.name.replace(/\.iod$/i, '') };

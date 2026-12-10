@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RecentFile } from '../workspace';
 import { Icon } from './icons';
 import { fullTime, relativeTime } from './time';
+import { isWebPath } from '../webfiles';
 
 /** The start screen: new file, open, and recent files with thumbnails. */
 export function Home(props: {
@@ -84,7 +85,7 @@ export function Home(props: {
           <ul className="home-grid">
             {shown.map((r) => (
               <li key={r.key} className="card">
-                <button className="card-open" onClick={() => props.onOpenRecent(r)} title={r.path ?? r.name}>
+                <button className="card-open" onClick={() => props.onOpenRecent(r)} title={isWebPath(r.path) ? r.name : (r.path ?? r.name)}>
                   <span className="card-thumb">{r.thumb ? <img src={r.thumb} alt="" /> : <span className="card-blank" />}</span>
                   <span className="card-meta">
                     <strong>{r.name}</strong>

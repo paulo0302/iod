@@ -1,7 +1,8 @@
 // Local workspace: recent files, autosaved drafts, version history and the
 // libraries files have published.
 // Desktop: files in the app's data folder, written by the main process.
-// Browser (npm run web): IndexedDB. Both satisfy the same interface.
+// Browser: IndexedDB, with saved files reached through webfiles.ts. Both satisfy the same interface.
+import { forgetWebFile, isWebPath, readWebFile, webFiles } from './webfiles';
 
 export type DocKind = 'draft' | 'file';
 
@@ -10,7 +11,7 @@ export interface RecentFile {
   key: string;
   kind: DocKind;
   name: string;
-  /** Desktop files only: where the document is saved. */
+  /** Saved files only: a desktop path, or "web:<id>" for a browser file handle. */
   path: string | null;
   /** Small JPEG data URL of the first page. */
   thumb: string | null;
@@ -42,7 +43,7 @@ export interface LibraryMeta {
 }
 
 export interface Workspace {
-  /** Whether documents can live at file paths (desktop) or only as drafts (browser). */
+  /** Whether documents can live in files (desktop, or a browser with file access) or only as drafts. */
   readonly hasFiles: boolean;
   recents(): Promise<RecentFile[]>;
   touchRecent(r: RecentFile): Promise<void>;
@@ -77,7 +78,7 @@ function idb(): Promise<IDBDatabase> {
 }
 
 class BrowserWorkspace implements Workspace {
-  readonly hasFiles = false;
+  readonly hasFiles = webFiles;
   private db = idb();
 
   private async op<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
@@ -107,7 +108,10 @@ class BrowserWorkspace implements Workspace {
     await this.put('recents', [r, ...list]);
   }
   async forget(key: string) {
-    await this.put('recents', (await this.recents()).filter((x) => x.key !== key));
+    const list = await this.recents();
+    const path = list.find((x) => x.key === key)?.path;
+    await this.put('recents', list.filter((x) => x.key !== key));
+    if (isWebPath(path)) await forgetWebFile(path);
     for (const v of await this.versions(key)) await this.del(`version:${key}:${v.id}`);
     await this.del(`versions:${key}`);
     await this.del(`draft:${key}`);
@@ -118,8 +122,9 @@ class BrowserWorkspace implements Workspace {
   async writeDraft(key: string, content: string) {
     await this.put(`draft:${key}`, content);
   }
-  async openRecentFile() {
-    return null;
+  async openRecentFile(key: string) {
+    const path = (await this.recents()).find((x) => x.key === key)?.path;
+    return isWebPath(path) ? readWebFile(path) : null;
   }
   async versions(key: string) {
     return (await this.get<VersionMeta[]>(`versions:${key}`)) ?? [];

@@ -440,3 +440,19 @@ A barra inferior agrupa as ferramentas. O botão mostra a última ferramenta usa
   - Também entram fundos, gradientes, cantos, bordas, sombras, opacidade, rotação e texto (fonte, peso, tamanho, cor e altura da linha).
   - Vetores e imagens viram recursos nomeados para exportar. Valores ligados a variáveis ou estilos trazem o nome num comentário.
   - A linguagem escolhida fica guardada.
+
+## Versão web
+
+O IOD também roda no navegador, com os mesmos recursos do app de desktop.
+
+- **Gerar e servir:** `npm run build:web` gera a pasta `dist`, e `npm run preview:web` serve essa pasta em http://127.0.0.1:4173.
+  - A pasta `dist` funciona em qualquer servidor de arquivos estáticos, inclusive dentro de uma subpasta, porque os caminhos são relativos.
+  - Para instalar e usar offline, o navegador exige HTTPS ou `localhost`/`127.0.0.1`.
+- **Instalar como app:** no Chrome ou no Edge, use o ícone de instalar na barra de endereço. O IOD abre em janela própria e funciona sem internet, porque o service worker guarda todos os arquivos do app.
+  - Depois de instalado, o sistema pode abrir arquivos `.iod` diretamente no IOD web.
+- **Arquivos no computador** (Chrome e Edge):
+  - Ctrl+O abre um `.iod` do disco, e Ctrl+S grava de volta no mesmo arquivo. "Salvar como" e as exportações (PNG, JPG, SVG, PDF) pedem um local para salvar.
+  - Os arquivos aparecem em "Arquivos salvos" na tela inicial. Quando você reabre o navegador, ele pede permissão de novo para acessar o arquivo.
+- **Em outros navegadores** (Firefox, Safari):
+  - O IOD trabalha com rascunhos guardados no navegador. Abrir um `.iod` cria um rascunho, "Salvar como" baixa uma cópia e as exportações vão para Downloads.
+- **Diferenças em relação ao desktop:** o PDF sai com cada página como imagem, e não vetorial. Os rascunhos, versões e bibliotecas ficam guardados no próprio navegador, separados dos do app de desktop.

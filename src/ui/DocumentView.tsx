@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { Pt } from '../doc/geom';
 import { DocStore } from '../doc/store';
 import { Editor } from '../editor/editor';
-import { ExportFormat, downloadInBrowser, renderToBlob } from '../fileio';
+import { ExportFormat, downloadInBrowser, isPlaceable, isSvgFile, renderToBlob } from '../fileio';
 import { readImageFile } from '../render/images';
 import { renderToSvg } from '../render/svg';
+import { renderToPdf } from '../pdf';
 import { DocSession } from '../session';
 import { VersionMeta } from '../workspace';
 import { ActionsPalette } from './Actions';
@@ -16,6 +17,7 @@ import { LeftPanel } from './LeftPanel';
 import { PlayerView } from './Player';
 import { usePlugins } from './Plugins';
 import { PromptDialog } from './PromptDialog';
+import { BranchDialog } from './BranchUI';
 import { RightPanel } from './RightPanel';
 import { fullTime } from './time';
 import { Toolbar } from './Toolbar';
@@ -28,13 +30,16 @@ function PlayerHost() {
   return ed.presenting ? <PlayerView key={ed.presenting.key} ed={ed} /> : null;
 }
 
+/** Markup that is an SVG document (pasted as text). */
+const SVG_TEXT = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i;
+
 export const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 function pickImageFiles(): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm';
+    input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm';
     input.multiple = true;
     input.onchange = () => resolve([...(input.files ?? [])]);
     input.click();
@@ -64,6 +69,7 @@ export function DocumentView(props: {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [naming, setNaming] = useState(false);
+  const [branching, setBranching] = useState(false);
   const view = preview?.editor ?? editor;
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -77,10 +83,12 @@ export function DocumentView(props: {
 
   const exportIds = async (ids: string[], scale: number, fmt: ExportFormat) => {
     try {
-      const blob = fmt === 'svg' ? new Blob([await renderToSvg(store, ids)], { type: 'image/svg+xml' }) : await renderToBlob(store, ids, scale, fmt);
+      // A PDF has one page per layer; the other formats draw the layers together.
+      const blob =
+        fmt === 'pdf' ? await renderToPdf(store, ids) : fmt === 'svg' ? new Blob([await renderToSvg(store, ids)], { type: 'image/svg+xml' }) : await renderToBlob(store, ids, scale, fmt);
       const base = ids.length === 1 ? store.get(ids[0])!.name : session.file.name;
       // Base name without extension: the save dialog appends the format's own.
-      const stem = `${base.replace(/[\\/:*?"<>|]/g, '_')}${scale !== 1 && fmt !== 'svg' ? `@${scale}x` : ''}`;
+      const stem = `${base.replace(/[\\/:*?"<>|]/g, '_')}${scale !== 1 && fmt !== 'svg' && fmt !== 'pdf' ? `@${scale}x` : ''}`;
       if (window.iod) {
         const r = await window.iod.exportFile({ data: await blob.arrayBuffer(), suggestedName: stem, ext: fmt });
         if (r) say(`Exportado: ${r.name}`);
@@ -95,8 +103,21 @@ export function DocumentView(props: {
 
   const insertFiles = async (files: File[], at?: Pt) => {
     try {
-      const images = await Promise.all(files.map(async (f) => ({ ...(await readImageFile(f)), name: f.name.replace(/\.[^.]+$/, '') || 'Imagem' })));
-      editor.insertImages(images, at);
+      const stem = (f: File) => f.name.replace(/\.[^.]+$/, '');
+      const svgs = files.filter(isSvgFile);
+      const pictures = files.filter((f) => !isSvgFile(f));
+      const images = await Promise.all(pictures.map(async (f) => ({ ...(await readImageFile(f)), name: stem(f) || 'Imagem' })));
+      if (images.length) editor.insertImages(images, at);
+      for (const [i, f] of svgs.entries()) insertSvg(await f.text(), stem(f) || 'SVG', at && { x: at.x + i * 20, y: at.y + i * 20 });
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const insertSvg = (text: string, name: string, at?: Pt) => {
+    try {
+      const skipped = editor.insertSvg(text, name, at);
+      if (skipped.length) say(`SVG importado sem: ${skipped.join(', ')}.`);
     } catch (err) {
       fail(err);
     }
@@ -140,6 +161,12 @@ export function DocumentView(props: {
           const ids = editor.topSelection();
           if (!ids.length) return say('Selecione algo para exportar');
           await exportIds(ids, 1, 'png');
+        } else if (cmd === 'branch') {
+          setBranching(true);
+        } else if (cmd === 'exportPdf') {
+          const frames = editor.pageFrames();
+          if (!frames.length) return say('Esta página não tem frames para exportar.');
+          await exportIds(frames, 1, 'pdf');
         } else if (cmd === 'image') {
           const files = await pickImageFiles();
           if (files.length) await insertFiles(files);
@@ -168,9 +195,11 @@ export function DocumentView(props: {
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       if (isTyping(e.target) || viewRef.current.readOnly) return;
-      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/') || f.type === 'video/mp4' || f.type === 'video/webm');
+      const files = [...(e.clipboardData?.files ?? [])].filter(isPlaceable);
+      const text = e.clipboardData?.getData('text/plain') ?? '';
       e.preventDefault();
       if (files.length) void insertFiles(files);
+      else if (SVG_TEXT.test(text)) insertSvg(text, 'SVG');
       else editor.paste();
     };
     window.addEventListener('paste', onPaste);
@@ -284,6 +313,7 @@ export function DocumentView(props: {
           <RightPanel onExport={(ids, s, f) => void exportIds(ids, s, f)} />
         )}
       </div>
+      {branching && <BranchDialog say={say} onClose={() => setBranching(false)} />}
       {naming && (
         <PromptDialog
           title="Salvar no histórico de versões"

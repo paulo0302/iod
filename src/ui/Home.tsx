@@ -89,7 +89,7 @@ export function Home(props: {
                   <span className="card-meta">
                     <strong>{r.name}</strong>
                     <span className="muted" title={fullTime(r.updatedAt)}>
-                      {r.kind === 'draft' ? 'Rascunho' : 'Arquivo'} · Editado {relativeTime(r.updatedAt)}
+                      {r.branchOf ? 'Branch' : r.kind === 'draft' ? 'Rascunho' : 'Arquivo'} · Editado {relativeTime(r.updatedAt)}
                     </span>
                   </span>
                 </button>

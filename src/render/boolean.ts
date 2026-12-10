@@ -4,7 +4,7 @@
 import paper from 'paper/dist/paper-core';
 import { I, M, Rect, localMatrix, mul } from '../doc/geom';
 import { DocStore } from '../doc/store';
-import { BooleanOp, IodNode, VContour, VPoint } from '../doc/types';
+import { BooleanOp, IodNode, VContour, VPoint, fillRuleOf } from '../doc/types';
 import { pathData } from './shapes';
 
 let ready = false;
@@ -36,6 +36,7 @@ function outline(store: DocStore, id: string, m: M): paper.PathItem | null {
   const d = pathData(n);
   if (!d) return null;
   const it = paper.PathItem.create(d);
+  it.fillRule = fillRuleOf(n);
   // Open paths enclose the area their ends would close.
   const paths: paper.Path[] = it instanceof paper.CompoundPath ? (it.children as paper.Path[]) : [it as paper.Path];
   paths.forEach((p) => (p.closed = true));

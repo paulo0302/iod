@@ -3075,3 +3075,55 @@ select:hover {
   max-width: none;
   align-self: flex-start;
 }
+
+/* Branches */
+.lib-lead {
+  margin: 0;
+}
+.branch-page {
+  margin: 6px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.branch-conflicts,
+.branch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.branch-conflicts li,
+.branch-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.branch-conflicts .seg {
+  flex: none;
+  width: 170px;
+}
+.branch-new {
+  display: flex;
+  gap: 8px;
+}
+.branch-new input {
+  flex: 1;
+  min-width: 0;
+}
+.tb-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #8b5cf6 22%, transparent);
+  color: var(--text);
+  font-size: 11px;
+}
+.dev-code-opts {
+  display: inline-flex;
+  gap: 4px;
+}

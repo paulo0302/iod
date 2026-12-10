@@ -1,6 +1,6 @@
 import { localMatrix } from '../doc/geom';
 import { DocStore } from '../doc/store';
-import { BLEND_CSS, BlendMode, IodNode, Paint, paintOrder } from '../doc/types';
+import { BLEND_CSS, BlendMode, IodNode, Paint, fillRuleOf, paintOrder } from '../doc/types';
 import { cachedOutline, isDrawStroke } from './brush';
 import { drawWithEffects, give, take } from './effects';
 import { Picture, adjusted, imageNow } from './images';
@@ -68,7 +68,7 @@ function strokePath(ctx: CanvasRenderingContext2D, n: IodNode, path: Path2D) {
   ctx.lineCap = CANVAS_CAP[n.strokeCap];
   if (n.dashPattern.length) ctx.setLineDash(n.dashPattern);
   if (align === 'INSIDE') {
-    ctx.clip(path);
+    ctx.clip(path, fillRuleOf(n));
     ctx.lineWidth = n.strokeWeight * 2;
   } else if (align === 'OUTSIDE') {
     const outside = new Path2D();
@@ -175,11 +175,11 @@ function fillPaint(ctx: CanvasRenderingContext2D, store: DocStore, n: IodNode, p
   if (f.type !== 'IMAGE') return fillGradientPath(ctx, n, path, f);
   const pic = paintPicture(store, f);
   ctx.save();
-  ctx.clip(path);
+  ctx.clip(path, fillRuleOf(n));
   if (!pic) {
     // Still decoding (or missing): a neutral placeholder.
     ctx.fillStyle = 'rgba(128,128,128,0.25)';
-    ctx.fill(path);
+    ctx.fill(path, fillRuleOf(n));
   } else {
     ctx.globalAlpha *= f.opacity;
     drawPicture(ctx, pic, f, n.w, n.h);

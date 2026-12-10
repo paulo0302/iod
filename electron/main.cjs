@@ -4,6 +4,7 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const workspace = require('./workspace.cjs');
 
 let win = null;
@@ -30,8 +31,9 @@ function buildMenu() {
         { label: 'Salvar no histórico de versões…', accelerator: 'CmdOrCtrl+Alt+S', click: () => send('saveVersion') },
         { label: 'Histórico de versões', click: () => send('history') },
         { type: 'separator' },
-        { label: 'Inserir imagem…', accelerator: 'CmdOrCtrl+Shift+K', click: () => send('image') },
+        { label: 'Inserir imagem ou SVG…', accelerator: 'CmdOrCtrl+Shift+K', click: () => send('image') },
         { label: 'Exportar seleção…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('export') },
+        { label: 'Exportar frames para PDF…', click: () => send('exportPdf') },
         { type: 'separator' },
         { label: 'Fechar aba', accelerator: 'CmdOrCtrl+W', click: () => send('closeTab') },
         { role: 'quit', label: 'Sair' },
@@ -132,7 +134,7 @@ ipcMain.handle('save-file', async (_e, { path: wanted, content, suggestedName })
 });
 
 ipcMain.handle('export-file', async (_e, { data, suggestedName, ext }) => {
-  const safeExt = ['png', 'jpg', 'svg'].includes(ext) ? ext : 'png';
+  const safeExt = ['png', 'jpg', 'svg', 'pdf'].includes(ext) ? ext : 'png';
   const r = await dialog.showSaveDialog(win, {
     title: 'Exportar',
     defaultPath: (suggestedName || 'export') + '.' + safeExt,
@@ -141,6 +143,43 @@ ipcMain.handle('export-file', async (_e, { data, suggestedName, ext }) => {
   if (r.canceled || !r.filePath) return null;
   await fs.writeFile(r.filePath, Buffer.from(data));
   return { path: r.filePath, name: path.basename(r.filePath) };
+});
+
+// PDF export: the renderer sends each page as an SVG it wrote, sized in
+// points; a hidden window without scripts prints them, one page per SVG.
+const MAX_PDF_PAGES = 1000;
+const MAX_PDF_CHARS = 300 * 1024 * 1024;
+const MAX_PDF_SIDE = 14400;
+ipcMain.handle('render-pdf', async (_e, args) => {
+  const pages = Array.isArray(args?.pages) ? args.pages : [];
+  if (!pages.length || pages.length > MAX_PDF_PAGES) throw new Error('Número de páginas inválido.');
+  let total = 0;
+  const side = (v) => (Number.isFinite(v) && v > 0 ? Math.min(MAX_PDF_SIDE, v) : 1);
+  const body = pages
+    .map((p, i) => {
+      const svg = typeof p?.svg === 'string' ? p.svg : '';
+      total += svg.length;
+      if (!/^<svg[\s>]/.test(svg)) throw new Error('Página inválida.');
+      const w = side(p.w).toFixed(3),
+        h = side(p.h).toFixed(3);
+      // The SVG fills its page: its own size in px becomes the page's in pt.
+      const sized = svg.replace(/^<svg/, `<svg style="display:block;width:${w}pt;height:${h}pt"`);
+      return { css: `@page p${i} { size: ${w}pt ${h}pt } .p${i} { page: p${i} }`, html: `<div class="pg p${i}">${sized}</div>` };
+    });
+  if (total > MAX_PDF_CHARS) throw new Error('As páginas passam do limite de 300 MB.');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page { margin: 0 } html, body { margin: 0 } .pg { break-after: page; overflow: hidden } .pg:last-child { break-after: auto } ${body.map((b) => b.css).join(' ')}</style></head><body>${body.map((b) => b.html).join('')}</body></html>`;
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'iod-pdf-'));
+  const file = path.join(dir, 'pages.html');
+  const view = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, partition: 'iod-pdf' } });
+  try {
+    await fs.writeFile(file, html, 'utf8');
+    await view.loadFile(file);
+    const pdf = await view.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, margins: { marginType: 'none' } });
+    return pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength);
+  } finally {
+    view.destroy();
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 });
 
 workspace.register(ipcMain, { root: path.join(app.getPath('userData'), 'workspace'), approvedPaths });

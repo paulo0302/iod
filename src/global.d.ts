@@ -17,7 +17,9 @@ interface IodWorkspaceApi {
 interface IodDesktopApi {
   openFile(): Promise<{ path: string; name: string; content: string } | null>;
   saveFile(args: { path: string | null; content: string; suggestedName: string }): Promise<{ path: string; name: string } | null>;
-  exportFile(args: { data: ArrayBuffer; suggestedName: string; ext: 'png' | 'jpg' | 'svg' }): Promise<{ path: string; name: string } | null>;
+  exportFile(args: { data: ArrayBuffer; suggestedName: string; ext: 'png' | 'jpg' | 'svg' | 'pdf' }): Promise<{ path: string; name: string } | null>;
+  /** Print SVG pages (sizes in points) to one vector PDF. */
+  renderPdf(args: { pages: { svg: string; w: number; h: number }[] }): Promise<ArrayBuffer>;
   setDirty(value: boolean): void;
   onMenu(cb: (cmd: string) => void): () => void;
   ws: IodWorkspaceApi;

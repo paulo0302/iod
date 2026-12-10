@@ -417,3 +417,26 @@ A barra inferior agrupa as ferramentas. O botão mostra a última ferramenta usa
 - **Trocar biblioteca:** troca os componentes, os estilos e as variáveis de uma biblioteca pelos de mesmo nome de outra. Componentes casam por conjunto e variante; estilos, por tipo e nome; variáveis, por coleção, nome e tipo, e os modos, por nome. Os usos sem correspondente continuam na biblioteca antiga, e a janela diz quantos são.
 - **Remover:** só funciona quando nada do arquivo usa a biblioteca. Se algo usa, a janela diz quantas instâncias, camadas com estilos e usos de variáveis dependem dela.
 - Uma biblioteca despublicada continua no arquivo com as cópias já feitas, marcada "(não publicada)" no painel Ativos.
+
+## Etapa 12 — arquivos
+
+- **Importar SVG:** arraste um arquivo `.svg` para o canvas, use Ctrl+Shift+K (Inserir imagem ou SVG) ou cole o código SVG com Ctrl+V.
+  - O SVG vira um frame do tamanho dele com camadas editáveis: retângulos e elipses (quando não estão girados), vetores para caminhos e polígonos, grupos, texto e imagens embutidas.
+  - O que entra: classes e estilos do `<style>`, `<use>` e símbolos, transformações, gradientes lineares e radiais, opacidades, traços (espessura, pontas, junções e tracejado) e a regra de preenchimento `evenodd`, que mantém os furos. No texto entram negrito, itálico, cor e tamanho por trecho, e várias linhas.
+  - O que fica de fora, com aviso: recortes, máscaras, filtros, padrões, marcadores, texto em caminho e imagens externas. Scripts e links externos são descartados.
+- **Regra de preenchimento:** os vetores guardam a regra (nonzero ou evenodd). Ela vale no desenho, na exportação SVG e nas operações booleanas.
+- **Exportar PDF:** escolha PDF no formato de exportação. Cada camada exportada vira uma página do tamanho dela (1 px = 1 pt).
+  - O menu **Exportar frames para PDF…** junta todos os frames da página, inclusive os que estão dentro de seções, num único PDF, em ordem de leitura (de cima para baixo, da esquerda para a direita).
+  - No app de desktop o PDF é vetorial, com texto selecionável. No navegador, cada página vai como imagem em 2x.
+- **Branches** (menu → Branches…, ou Ações):
+  - **Criar:** dê um nome e o IOD cria uma cópia do arquivo, aberta numa aba nova. A barra superior mostra a etiqueta do branch, e o arquivo principal não muda.
+  - **Revisar e mesclar** (na etiqueta do branch): a janela lista, página por página, o que o branch mudou, o que o principal mudou desde que o branch foi criado e os conflitos, isto é, camadas ou estilos e variáveis que os dois mudaram. Em cada conflito você escolhe entre Branch e Principal.
+  - **Mesclar no principal:** abre o principal com as alterações aplicadas, como um passo de desfazer. Cada camada vem do lado que a mudou, e os conflitos seguem a escolha feita. Depois disso, o branch fica igual ao resultado.
+  - **Atualizar com o principal:** traz para o branch as mudanças feitas no principal, sem perder as do branch.
+  - O histórico de versões do branch registra o início, cada mesclagem e cada atualização. Na tela de início, os branches aparecem como "Branch".
+  - Branches não publicam bibliotecas: mescle e publique a partir do principal.
+- **Código no Dev Mode:** além de CSS, a seção Código gera **SwiftUI** (iOS) e **Jetpack Compose** (Android) para a camada e o que ela contém.
+  - O auto layout vira HStack/VStack ou Row/Column, com espaçamento, margens e alinhamento.
+  - Também entram fundos, gradientes, cantos, bordas, sombras, opacidade, rotação e texto (fonte, peso, tamanho, cor e altura da linha).
+  - Vetores e imagens viram recursos nomeados para exportar. Valores ligados a variáveis ou estilos trazem o nome num comentário.
+  - A linguagem escolhida fica guardada.

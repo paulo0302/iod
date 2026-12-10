@@ -2,7 +2,7 @@
 // the size of the target canvas, then composited: background blur, drop
 // shadows (cut out under the layer), the layer with its inner shadows, and
 // finally layer blur and opacity over all of it.
-import { Effect, IodNode } from '../doc/types';
+import { Effect, IodNode, fillRuleOf } from '../doc/types';
 import { hexRgba } from './paint';
 import { shapePath } from './shapes';
 
@@ -60,7 +60,7 @@ export function drawWithEffects(ctx: CanvasRenderingContext2D, n: IodNode, effec
       tmp.ctx.drawImage(ctx.canvas, 0, 0);
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
-      ctx.clip(shapePath(n));
+      ctx.clip(shapePath(n), fillRuleOf(n));
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(tmp.c, 0, 0);
       ctx.restore();
@@ -98,7 +98,7 @@ export function drawWithEffects(ctx: CanvasRenderingContext2D, n: IodNode, effec
         sil.ctx.setTransform(t);
         const path = shapePath(n);
         sil.ctx.fillStyle = '#000';
-        sil.ctx.fill(path);
+        sil.ctx.fill(path, fillRuleOf(n));
         sil.ctx.lineJoin = 'round';
         sil.ctx.lineWidth = Math.abs(e.spread) * 2;
         if (e.spread < 0) sil.ctx.globalCompositeOperation = 'destination-out';

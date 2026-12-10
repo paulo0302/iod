@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('iod', {
   openFile: call('open-file'),
   saveFile: call('save-file'),
   exportFile: call('export-file'),
+  renderPdf: call('render-pdf'),
   setDirty: (value) => ipcRenderer.send('set-dirty', !!value),
   onMenu: (cb) => {
     const handler = (_e, cmd) => cb(cmd);

@@ -1,5 +1,5 @@
 // Paint styles shared by the canvas renderer: solid colours and gradients.
-import { ColorStop, IodNode, Paint } from '../doc/types';
+import { ColorStop, IodNode, Paint, fillRuleOf } from '../doc/types';
 
 export function hexRgba(hex: string, alpha: number) {
   const r = parseInt(hex.slice(1, 3), 16),
@@ -39,13 +39,13 @@ export function fillGradientPath(ctx: CanvasRenderingContext2D, n: IodNode, path
     const style = paintStyle(ctx, n, p);
     if (!style) return;
     ctx.fillStyle = style;
-    return ctx.fill(path);
+    return ctx.fill(path, fillRuleOf(n));
   }
   if (n.w <= 0 || n.h <= 0) return;
   const [x1, y1] = p.handles;
   const r = radialRadius(p.handles);
   ctx.save();
-  ctx.clip(path);
+  ctx.clip(path, fillRuleOf(n));
   ctx.transform(n.w, 0, 0, n.h, 0, 0);
   ctx.fillStyle = addStops(ctx.createRadialGradient(x1, y1, 0, x1, y1, r), p);
   ctx.fillRect(-1e3, -1e3, 2e3, 2e3);

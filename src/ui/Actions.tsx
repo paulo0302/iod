@@ -90,6 +90,9 @@ function actionsFor(ed: Editor, cmd: (c: FileCmd) => void, runPlugin: (p: Plugin
     { group: 'Arquivo', label: 'Salvar', key: 'Ctrl+S', run: () => cmd('save') },
     { group: 'Arquivo', label: 'Salvar como…', key: 'Ctrl+Shift+S', run: () => cmd('saveAs') },
     { group: 'Arquivo', label: 'Exportar seleção (PNG)', key: 'Ctrl+Shift+E', run: () => cmd('export'), when: sel },
+    { group: 'Arquivo', label: 'Exportar frames para PDF…', run: () => cmd('exportPdf') },
+    { group: 'Arquivo', label: 'Branches: criar, revisar e mesclar…', icon: Icon.branch, run: () => cmd('branch'), when: !ed.readOnly },
+    { group: 'Arquivo', label: 'Importar SVG ou imagem…', key: 'Ctrl+Shift+K', run: () => cmd('image'), when: edit },
     { group: 'Arquivo', label: 'Salvar no histórico de versões', key: 'Ctrl+Alt+S', icon: Icon.history, run: () => cmd('saveVersion') },
     { group: 'Arquivo', label: 'Histórico de versões', icon: Icon.history, run: () => cmd('history') },
 

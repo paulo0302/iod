@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Shell } from '../branches';
+import { ShellContext } from './hooks';
 import { createDocument } from '../doc/types';
 import { deserialize, pickFileInBrowser, serialize } from '../fileio';
 import { DocFile, DocSession } from '../session';
@@ -221,8 +223,30 @@ export function App() {
     return () => window.removeEventListener('beforeunload', h);
   }, []);
 
+  // Branch workflows reach other files through this.
+  const shell = useMemo<Shell>(
+    () => ({
+      recents: () => workspace.recents(),
+      async read(key) {
+        const open = sessionsRef.current.find((s) => s.key === key);
+        if (open) return { doc: open.store.doc, name: open.file.name };
+        const r = (await workspace.recents()).find((x) => x.key === key);
+        if (!r) return null;
+        const text = r.kind === 'draft' ? await workspace.readDraft(key) : (await workspace.openRecentFile(key))?.content;
+        return text == null ? null : { doc: deserialize(text), name: r.name };
+      },
+      async open(key, activate = true) {
+        const r = (await workspace.recents()).find((x) => x.key === key);
+        if (!r || !(await loadRecent(r, activate))) return null;
+        return sessionsRef.current.find((s) => s.key === key) ?? null;
+      },
+    }),
+    [loadRecent],
+  );
+
   const current = sessions.find((s) => s.key === active);
   return (
+    <ShellContext.Provider value={shell}>
     <div className="shell">
       <TabBar sessions={sessions} active={current ? active : 'home'} onSelect={setActive} onClose={(k) => void closeTab(k)} />
       <div className="shell-body">
@@ -245,5 +269,6 @@ export function App() {
         </div>
       )}
     </div>
+    </ShellContext.Provider>
   );
 }

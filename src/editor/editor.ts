@@ -33,6 +33,7 @@ import { hitShape, textSize } from '../render/shapes';
 import { imagePlacement, paintPicture } from '../render/renderer';
 import { pressureProfile } from '../render/brush';
 import { installNormalize } from './normalize';
+import { importSvg } from './svgimport';
 import { caretAt, indexAt, layoutText, rangeRects, wordAt } from '../render/text';
 import { baseStyle, cleanRuns, dropRunKeys, paragraphs, paragraphSpan, shiftRuns, styleAt, styleRange } from '../doc/text';
 
@@ -1351,6 +1352,27 @@ export class Editor {
   }
 
   /** Library entries: components on their own, and each set as one entry (placing its first variant). */
+  /** The visible frames at the top of the current page (sections opened), in reading order: top to bottom, then left to right. */
+  pageFrames(): string[] {
+    const out: string[] = [];
+    const walk = (ids: string[]) => {
+      for (const id of ids) {
+        const n = this.node(id);
+        if (!n.visible) continue;
+        if (n.type === 'FRAME') out.push(id);
+        else if (n.type === 'SECTION') walk(n.children);
+      }
+    };
+    walk(this.node(this.pageId).children);
+    const box = new Map(out.map((id) => [id, worldBounds(this.store, id)]));
+    return out.sort((a, b) => {
+      const p = box.get(a)!,
+        q = box.get(b)!;
+      // Frames whose tops are close count as one row.
+      return Math.abs(p.y - q.y) > Math.min(p.h, q.h) / 2 ? p.y - q.y : p.x - q.x;
+    });
+  }
+
   assets(): { id: string; name: string; place: string }[] {
     const out: { id: string; name: string; place: string }[] = [];
     const walk = (id: string) => {
@@ -2759,6 +2781,32 @@ export class Editor {
     });
     this.tool = 'MOVE';
     this.select(ids);
+  }
+
+  /**
+   * Bring SVG markup in as layers: a frame the SVG's size, centred at `at`
+   * (or the view), holding its shapes, text, groups and pictures. One undo step.
+   * Returns what could not be imported.
+   */
+  insertSvg(text: string, name: string, at?: Pt): string[] {
+    if (this.readOnly || this.devMode) return [];
+    if (this.editingText) this.finishTextEdit();
+    const r = importSvg(text, name);
+    const c = at ?? this.toWorld(this.viewport.w / 2, this.viewport.h / 2);
+    const parentId = this.frameAt(c);
+    const root = r.nodes[r.root];
+    const p = centreToLocal(worldMatrix(this.store, parentId), c, root.w, root.h);
+    root.x = Math.round(p.x);
+    root.y = Math.round(p.y);
+    const texts = Object.values(r.nodes).filter((n) => n.type === 'TEXT').map((n) => n.id);
+    this.store.transact(() => {
+      for (const [ref, url] of Object.entries(r.images)) this.store.addImage(ref, url);
+      this.store.insertTree(r.root, r.nodes, parentId);
+      for (const id of texts) this.fitText(id);
+    });
+    this.tool = 'MOVE';
+    this.select([r.root]);
+    return r.skipped;
   }
 
   // ---- Image paints: crop, turn, replace --------------------------------------

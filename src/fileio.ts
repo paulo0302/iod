@@ -5,7 +5,7 @@ import { loadImage } from './render/images';
 import { drawChildren, drawNode } from './render/renderer';
 
 export const FILE_VERSION = 1;
-export type ExportFormat = 'png' | 'jpg' | 'svg';
+export type ExportFormat = 'png' | 'jpg' | 'svg' | 'pdf';
 
 export function serialize(doc: IodDocument): string {
   // Keep only images some paint still uses (undo can orphan them).
@@ -24,6 +24,11 @@ export function deserialize(text: string): IodDocument {
   }
   return parseDocument(raw);
 }
+
+/** An SVG file, by type or (when the system gives none) by name. */
+export const isSvgFile = (f: File) => f.type === 'image/svg+xml' || (!f.type && /\.svg$/i.test(f.name));
+/** Files the canvas takes: pictures, videos and SVGs. */
+export const isPlaceable = (f: File) => f.type.startsWith('image/') || f.type === 'video/mp4' || f.type === 'video/webm' || isSvgFile(f);
 
 /** Browser fallback: pick a file with an <input type=file>. */
 export function pickFileInBrowser(): Promise<{ name: string; content: string } | null> {
@@ -67,7 +72,7 @@ export function sliceExport(store: DocStore, ids: string[]): { page: string; bou
 }
 
 /** Render nodes (in world space) to an image blob; a single slice renders the page area it covers. */
-export async function renderToBlob(store: DocStore, ids: string[], scale: number, type: 'png' | 'jpg'): Promise<Blob> {
+export async function renderToBlob(store: DocStore, ids: string[], scale: number, type: 'png' | 'jpg', pad = 1): Promise<Blob> {
   const slice = sliceExport(store, ids);
   if (slice) {
     const { x, y, w, h } = slice.bounds;
@@ -89,7 +94,6 @@ export async function renderToBlob(store: DocStore, ids: string[], scale: number
   const b = visualBounds(store, ids);
   if (!b || b.w <= 0 || b.h <= 0) throw new Error('Nada para exportar.');
   await loadImagesUnder(store, ids);
-  const pad = 1;
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.ceil((b.w + pad * 2) * scale));
   canvas.height = Math.max(1, Math.ceil((b.h + pad * 2) * scale));

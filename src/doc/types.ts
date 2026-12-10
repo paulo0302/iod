@@ -28,6 +28,12 @@ export interface VContour {
   closed: boolean;
 }
 
+/** How a VECTOR's overlapping subpaths fill: NONZERO fills where they wind the same way; EVENODD leaves alternate regions (holes) empty. */
+export type WindingRule = 'NONZERO' | 'EVENODD';
+export const WINDING_RULES: readonly WindingRule[] = ['NONZERO', 'EVENODD'];
+/** The canvas fill rule of a layer's outline. */
+export const fillRuleOf = (n: Pick<IodNode, 'type' | 'windingRule'>): CanvasFillRule => (n.type === 'VECTOR' && n.windingRule === 'EVENODD' ? 'evenodd' : 'nonzero');
+
 export type ShapeTool = 'RECTANGLE' | 'ELLIPSE' | 'LINE' | 'ARROW' | 'POLYGON' | 'STAR';
 
 /** Cover the box, fit inside it, a free crop, or repeat. */
@@ -387,6 +393,8 @@ export interface IodNode {
   closed: boolean;
   /** VECTOR: more subpaths after the first (holes, flattened shapes). */
   contours: VContour[];
+  /** VECTOR: how overlapping subpaths fill. */
+  windingRule: WindingRule;
   // BOOLEAN
   booleanOp: BooleanOp;
   /** BOOLEAN: the combined outline in local units, kept current by the editor. */
@@ -454,6 +462,8 @@ export interface IodNode {
   annotation: string;
   /** LIBRARY: which published library this container holds copies from, and which version. */
   library: LibraryRef | null;
+  /** DOCUMENT: set when this file is a branch of another. */
+  branch: BranchRef | null;
   /** PAGE: distances kept between pairs of layers. */
   measures: Measure[];
 }
@@ -715,6 +725,23 @@ export interface VarCollection {
  * styles and variable collections are copied into the document's lists.
  * Copies keep the library's ids, prefixed with the library's key.
  */
+/**
+ * DOCUMENT of a branch: the main file it came from and the version (in the
+ * branch's own history) holding the main file as it was when they last met,
+ * the common base for comparing and merging.
+ */
+export interface BranchRef {
+  /** The main file's key. */
+  main: string;
+  mainName: string;
+  /** The branch's own name. */
+  name: string;
+  /** Version id, in this branch's history, of the common base. */
+  base: string;
+  /** When the branch was created (ms). */
+  at: number;
+}
+
 export interface LibraryRef {
   /** The library's key: the key of the file that publishes it. */
   key: string;
@@ -928,6 +955,7 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     points: [],
     closed: false,
     contours: [],
+    windingRule: 'NONZERO',
     booleanOp: 'UNION',
     booleanPath: '',
     text: '',
@@ -969,6 +997,7 @@ export function makeNode(type: NodeType, props: Partial<IodNode> = {}): IodNode 
     annotation: '',
     measures: [],
     library: null,
+    branch: null,
   };
   if (type === 'FRAME') Object.assign(base, { fills: [solid('#ffffff')], clipsContent: true });
   if (type === 'SECTION') Object.assign(base, { fills: [solid('#ffffff')], strokes: [solid('#000000', 0.1)], strokeAlign: 'INSIDE' });
@@ -1152,6 +1181,13 @@ function parseCollection(c: unknown): VarCollection | null {
   return { id: o.id.slice(0, 64), name: o.name.slice(0, 100), modes, variables, lib: ref(o.lib) };
 }
 
+function parseBranchRef(x: unknown): BranchRef | null {
+  const o = x as BranchRef;
+  if (!o || typeof o !== 'object' || typeof o.main !== 'string' || !o.main || typeof o.base !== 'string' || !o.base) return null;
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+  return { main: o.main.slice(0, 80), mainName: str(o.mainName, 200), name: str(o.name, 200) || 'Branch', base: o.base.slice(0, 80), at: typeof o.at === 'number' && Number.isFinite(o.at) ? o.at : 0 };
+}
+
 function parseLibraryRef(x: unknown): LibraryRef | null {
   const o = x as LibraryRef;
   if (!o || typeof o !== 'object' || typeof o.key !== 'string' || !o.key) return null;
@@ -1254,6 +1290,7 @@ export function parseDocument(raw: unknown): IodDocument {
         n.type === 'VECTOR' && Array.isArray(n.contours)
           ? n.contours.filter((c) => c && Array.isArray(c.points)).slice(0, 500).map((c) => ({ points: c.points.filter((q) => q && typeof q === 'object').map(pt), closed: !!c.closed }))
           : [],
+      windingRule: oneOf(n.windingRule, WINDING_RULES, 'NONZERO'),
       booleanOp: oneOf(n.booleanOp, BOOLEAN_OPS, 'UNION'),
       booleanPath: n.type === 'BOOLEAN' && typeof n.booleanPath === 'string' && PATH_DATA.test(n.booleanPath) ? n.booleanPath : '',
       text: typeof n.text === 'string' ? n.text : '',
@@ -1301,6 +1338,7 @@ export function parseDocument(raw: unknown): IodDocument {
           : [],
       comments: n.type === 'PAGE' && Array.isArray(n.comments) ? n.comments.map(parseThread).filter((x): x is CommentThread => !!x).slice(0, MAX_THREADS) : [],
       library: n.type === 'LIBRARY' ? parseLibraryRef(n.library) : null,
+      branch: n.type === 'DOCUMENT' ? parseBranchRef(n.branch) : null,
     };
   }
   const root = nodes[src.root];

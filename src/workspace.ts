@@ -15,6 +15,8 @@ export interface RecentFile {
   /** Small JPEG data URL of the first page. */
   thumb: string | null;
   updatedAt: number;
+  /** A branch: the key of its main file. */
+  branchOf?: string | null;
 }
 
 export interface VersionMeta {

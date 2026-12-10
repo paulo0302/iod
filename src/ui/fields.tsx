@@ -143,6 +143,7 @@ export function ExportRow(p: { scale: number; setScale: (v: number) => void; fmt
           <option value="png">PNG</option>
           <option value="jpg">JPG</option>
           <option value="svg">SVG</option>
+          <option value="pdf">PDF</option>
         </select>
       </div>
       <button className="wide" disabled={p.disabled} onClick={p.onClick}>

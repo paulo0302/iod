@@ -1,5 +1,5 @@
 import { Pt } from '../doc/geom';
-import { IodNode } from '../doc/types';
+import { IodNode, fillRuleOf } from '../doc/types';
 import { localPoints, vectorPathData } from '../doc/vector';
 
 const f = (v: number) => +v.toFixed(3);
@@ -43,7 +43,7 @@ const measureCtx = document.createElement('canvas').getContext('2d')!;
 export function hitShape(n: IodNode, p: Pt, tol: number): boolean {
   const path = shapePath(n);
   const filled = n.type !== 'LINE' && (n.closed || n.type !== 'VECTOR' || n.fills.some((x) => x.visible));
-  if (filled && measureCtx.isPointInPath(path, p.x, p.y)) return true;
+  if (filled && measureCtx.isPointInPath(path, p.x, p.y, fillRuleOf(n))) return true;
   measureCtx.lineWidth = Math.max(n.strokes.some((s) => s.visible) ? n.strokeWeight : 0, tol * 2);
   return measureCtx.isPointInStroke(path, p.x, p.y);
 }

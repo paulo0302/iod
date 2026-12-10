@@ -132,7 +132,8 @@ export class DocSession {
   }
 
   touchRecent() {
-    return this.ws.touchRecent({ key: this.key, kind: this.file.kind, name: this.file.name, path: this.file.path, thumb: this.thumb, updatedAt: Date.now() });
+    const branchOf = this.store.get(this.key)?.branch?.main ?? null;
+    return this.ws.touchRecent({ key: this.key, kind: this.file.kind, name: this.file.name, path: this.file.path, thumb: this.thumb, updatedAt: Date.now(), branchOf });
   }
 
   // ---- Version history ----------------------------------------------------

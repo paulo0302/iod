@@ -12,6 +12,7 @@ import { useEditor } from './hooks';
 import { isSealed } from '../editor/components';
 import { gridPlan } from '../editor/layout';
 import { COMPONENT_DRAG, componentForDrop } from './Assets';
+import { isPlaceable } from '../fileio';
 import { connectionsOn } from '../editor/prototype';
 
 const ACCENT = '#14b8a6';
@@ -1005,7 +1006,7 @@ export function CanvasView({ onDropFiles }: { onDropFiles: (files: File[], at: P
           if (comp) ed.createInstance(comp, ed.toWorld(e.clientX - r.left, e.clientY - r.top));
           return;
         }
-        const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/') || f.type === 'video/mp4' || f.type === 'video/webm');
+        const files = [...e.dataTransfer.files].filter(isPlaceable);
         if (!files.length) return;
         e.preventDefault();
         const r = wrap.current!.getBoundingClientRect();

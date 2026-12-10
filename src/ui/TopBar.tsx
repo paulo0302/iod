@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { screensOf } from '../editor/prototype';
-import { useEditor } from './hooks';
+import { useEditor, useSession } from './hooks';
 import { Icon } from './icons';
 
-export type FileCmd = 'new' | 'open' | 'save' | 'saveAs' | 'export' | 'image' | 'home' | 'closeTab' | 'saveVersion' | 'history' | 'plugins' | 'lastPlugin';
+export type FileCmd = 'new' | 'open' | 'save' | 'saveAs' | 'export' | 'exportPdf' | 'branch' | 'image' | 'home' | 'closeTab' | 'saveVersion' | 'history' | 'plugins' | 'lastPlugin';
 
 function usePopover() {
   const [open, setOpen] = useState(false);
@@ -20,6 +20,8 @@ function usePopover() {
 export function TopBar(props: { fileName: string; dirty: boolean; renamable: boolean; status: string | null; onRename: (name: string) => void; onCmd: (c: FileCmd) => void }) {
   const { fileName, dirty, renamable, status, onRename, onCmd } = props;
   const ed = useEditor();
+  const session = useSession();
+  const branch = session?.store.get(session.key)?.branch ?? null;
   const menu = usePopover();
   const zoom = usePopover();
   const [editing, setEditing] = useState(false);
@@ -56,9 +58,11 @@ export function TopBar(props: { fileName: string; dirty: boolean; renamable: boo
             {item('Salvar como…', 'Ctrl ⇧ S', () => onCmd('saveAs'))}
             {item('Salvar no histórico de versões…', 'Ctrl Alt S', () => onCmd('saveVersion'))}
             {item('Mostrar histórico de versões', '', () => onCmd('history'))}
+            {item(branch ? 'Revisar e mesclar branch…' : 'Branches…', '', () => onCmd('branch'), ed.readOnly)}
             <hr />
-            {item('Inserir imagem…', 'Ctrl ⇧ K', () => onCmd('image'))}
+            {item('Inserir imagem ou SVG…', 'Ctrl ⇧ K', () => onCmd('image'))}
             {item('Exportar seleção…', 'Ctrl ⇧ E', () => onCmd('export'), !ed.selection.length)}
+            {item('Exportar frames para PDF…', '', () => onCmd('exportPdf'))}
             <hr />
             {item('Plugins…', '', () => onCmd('plugins'), ed.readOnly)}
             {item('Executar último plugin', 'Ctrl Alt P', () => onCmd('lastPlugin'), ed.readOnly)}
@@ -94,6 +98,11 @@ export function TopBar(props: { fileName: string; dirty: boolean; renamable: boo
           </span>
         )}
         {dirty && <span className="dirty" aria-label="Alterações não salvas" title="Alterações não salvas" />}
+        {branch && (
+          <button className="tb-branch" title={`Branch de ${branch.mainName} — revisar e mesclar`} onClick={() => onCmd('branch')}>
+            <Icon.branch /> {branch.name}
+          </button>
+        )}
         <span className="muted"> / {ed.page().name}</span>
         {status && <span className="tb-status">{status}</span>}
       </div>

@@ -83,6 +83,13 @@ function ThisFile({ say }: { say: (m: string) => void }) {
       setBusy(false);
     }
   };
+  if (ed.store.get(session.key)?.branch)
+    return (
+      <section className="lib-section">
+        <h3>Este arquivo</h3>
+        <p className="muted">Branches não publicam bibliotecas. Mescle este branch no arquivo principal e publique de lá.</p>
+      </section>
+    );
   return (
     <section className="lib-section">
       <h3>Este arquivo</h3>

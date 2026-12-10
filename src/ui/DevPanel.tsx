@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Paint, isBoard, kindLabel } from '../doc/types';
 import { CssWriter, Unit, cssColor } from '../editor/devcode';
 import { isAutoLayout } from '../editor/layout';
+import { NativeLang, nativeCode } from '../editor/nativecode';
 import { styleById } from '../editor/styles';
 import { findVar, resolveVar } from '../editor/variables';
 import { ExportFormat } from '../fileio';
@@ -49,6 +50,7 @@ export function DevPanel({ onExport }: { onExport: (ids: string[], scale: number
   const ed = useEditor();
   const nodes = ed.selectedNodes();
   const [unit, setUnit] = useState<Unit>('px');
+  const [lang, setLang] = useState<'css' | NativeLang>(() => (localStorage.getItem('iod.devLang') as 'css' | NativeLang | null) ?? 'css');
   const [scale, setScale] = useState(1);
   const [fmt, setFmt] = useState<ExportFormat>('png');
   const [copied, copy] = useCopy();
@@ -209,12 +211,40 @@ export function DevPanel({ onExport }: { onExport: (ids: string[], scale: number
       <Section
         title="Código"
         action={
-          <select className="dev-unit" aria-label="Unidade" value={unit} onChange={(e) => setUnit(e.target.value as Unit)}>
-            <option value="px">px</option>
-            <option value="rem">rem</option>
-          </select>
+          <span className="dev-code-opts">
+            <select
+              className="dev-unit"
+              aria-label="Linguagem"
+              value={lang}
+              onChange={(e) => {
+                const v = e.target.value as 'css' | NativeLang;
+                setLang(v);
+                localStorage.setItem('iod.devLang', v);
+              }}
+            >
+              <option value="css">CSS</option>
+              <option value="swiftui">SwiftUI</option>
+              <option value="compose">Compose</option>
+            </select>
+            {lang === 'css' && (
+              <select className="dev-unit" aria-label="Unidade" value={unit} onChange={(e) => setUnit(e.target.value as Unit)}>
+                <option value="px">px</option>
+                <option value="rem">rem</option>
+              </select>
+            )}
+          </span>
         }
       >
+        {lang !== 'css' ? (
+          <div className="dev-code">
+            <button className="dev-copy" onClick={() => copy(nativeCode(s, n.id, lang), 'native')}>
+              {copied === 'native' ? 'Copiado' : 'Copiar código'}
+            </button>
+            <pre aria-label={lang === 'swiftui' ? 'Código SwiftUI' : 'Código Jetpack Compose'}>
+              <code>{nativeCode(s, n.id, lang)}</code>
+            </pre>
+          </div>
+        ) : (
         <div className="dev-code">
           <button className="dev-copy" onClick={() => copy(vars ? `${vars}\n\n${css}` : css, 'css')}>
             {copied === 'css' ? 'Copiado' : 'Copiar CSS'}
@@ -229,6 +259,7 @@ export function DevPanel({ onExport }: { onExport: (ids: string[], scale: number
             <code>{css}</code>
           </pre>
         </div>
+        )}
       </Section>
       <Section title="Exportar">
         <ExportRow scale={scale} setScale={setScale} fmt={fmt} setFmt={setFmt} label={`Exportar ${n.name}`} onClick={() => onExport([n.id], scale, fmt)} />

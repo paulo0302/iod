@@ -79,6 +79,7 @@ function register(ipcMain, { root, approvedPaths }) {
       path: p,
       thumb: typeof r.thumb === 'string' && r.thumb.length <= MAX_THUMB && THUMB.test(r.thumb) ? r.thumb : (existing?.thumb ?? null),
       updatedAt: Number.isFinite(r.updatedAt) ? r.updatedAt : Date.now(),
+      branchOf: typeof r.branchOf === 'string' && KEY.test(r.branchOf) ? r.branchOf : null,
     };
   }
 

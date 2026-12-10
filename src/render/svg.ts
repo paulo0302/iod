@@ -1,7 +1,7 @@
 // SVG export: the same geometry (pathData) and paint rules as the canvas renderer.
 import { M, inv, localMatrix, mul, parentMatrix, visualBounds } from '../doc/geom';
 import { DocStore } from '../doc/store';
-import { BLEND_CSS, Effect, IodNode, Paint, RunStyle, effectMargin, paintOrder } from '../doc/types';
+import { BLEND_CSS, Effect, IodNode, Paint, RunStyle, effectMargin, fillRuleOf, paintOrder } from '../doc/types';
 import { Picture, adjusted, loadImage, pictureDataUrl } from './images';
 import { cachedOutline, isDrawStroke } from './brush';
 import { radialRadius, stopsOf } from './paint';
@@ -14,13 +14,16 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const num = (v: number) => +v.toFixed(3);
 const matrix = (m: M) => `matrix(${m.map(num).join(' ')})`;
 
-/** Serialize layers (in world space) to a standalone SVG document. */
-export async function renderToSvg(store: DocStore, ids: string[]): Promise<string> {
+/**
+ * Serialize layers (in world space) to a standalone SVG document. `idPrefix`
+ * keeps its internal ids apart from other SVGs placed in the same page.
+ */
+export async function renderToSvg(store: DocStore, ids: string[], idPrefix = ''): Promise<string> {
   const b = visualBounds(store, ids);
   if (!b || b.w <= 0 || b.h <= 0) throw new Error('Nada para exportar.');
   const defs: string[] = [];
   let uid = 0;
-  const id = (p: string) => `${p}${++uid}`;
+  const id = (p: string) => `${idPrefix}${p}${++uid}`;
 
   /**
    * fill/stroke attributes for a solid or gradient paint. Radial gradients
@@ -154,12 +157,13 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
     return out + wrapClose;
   };
 
+  const rule = (n: IodNode, kind: 'fill' | 'clip' = 'fill') => (fillRuleOf(n) === 'evenodd' ? ` ${kind}-rule="evenodd"` : '');
   const fillsOf = (n: IodNode, d: string): string => {
     let out = '';
     for (const f of n.fills) {
       if (!f.visible) continue;
       if (f.type !== 'IMAGE') {
-        out += `<path d="${d}" ${paintAttr(n, f, 'fill', true)}/>`;
+        out += `<path d="${d}"${rule(n)} ${paintAttr(n, f, 'fill', true)}/>`;
         continue;
       }
       const raw = f.imageRef ? sizes.get(f.imageRef) : undefined;
@@ -168,7 +172,7 @@ export async function renderToSvg(store: DocStore, ids: string[]): Promise<strin
       const pic = adjusted(f.imageRef, raw, f.imageRotation ?? 0, f.filters);
       const href = pic === raw && !raw.moving ? store.doc.images[f.imageRef] : pictureDataUrl(pic);
       const c = id('clip');
-      defs.push(`<clipPath id="${c}"><path d="${d}"/></clipPath>`);
+      defs.push(`<clipPath id="${c}"><path d="${d}"${rule(n, 'clip')}/></clipPath>`);
       const op = f.opacity < 1 ? ` opacity="${num(f.opacity)}"` : '';
       if (f.scaleMode === 'TILE') {
         const k = f.tileScale ?? 1;

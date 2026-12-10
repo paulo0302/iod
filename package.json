@@ -12,23 +12,54 @@
     "start": "vite build && electron .",
     "typecheck": "tsc --noEmit",
     "build:web": "tsc --noEmit && vite build",
-    "preview:web": "vite preview"
-  },
-  "dependencies": {
-    "@fontsource/inter": "^5.3.1",
-    "paper": "0.17.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "preview:web": "vite preview",
+    "dist:win": "npm run build && electron-builder --win nsis --publish never"
   },
   "devDependencies": {
+    "@fontsource/inter": "^5.3.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
     "cross-env": "^10.1.0",
     "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "paper": "0.17.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "wait-on": "^9.5.1"
+  },
+  "author": "Paulo",
+  "build": {
+    "appId": "app.iod.editor",
+    "productName": "IOD",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "iod",
+        "name": "Arquivo IOD",
+        "description": "Arquivo de design do IOD",
+        "icon": "public/icon-512.png"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "public/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "IOD-Setup-${version}.${ext}",
+      "shortcutName": "IOD"
+    }
   }
 }

@@ -22,6 +22,8 @@ interface IodDesktopApi {
   renderPdf(args: { pages: { svg: string; w: number; h: number }[] }): Promise<ArrayBuffer>;
   setDirty(value: boolean): void;
   onMenu(cb: (cmd: string) => void): () => void;
+  /** Files the system opened with IOD (content null when unreadable). */
+  onLaunchFiles(cb: (files: { path: string; name: string; content: string | null }[]) => void): () => void;
   ws: IodWorkspaceApi;
 }
 interface Window {

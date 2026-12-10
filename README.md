@@ -1,12 +1,19 @@
 # IOD
 
-Editor de design pessoal para desktop (Electron + React + Canvas).
+Editor de design pessoal para desktop e navegador (Electron + React + Canvas). Funciona sem conta e sem nuvem: os arquivos ficam no seu computador.
+
+## Usar
+
+- **No navegador:** abra a versão web pelo link do GitHub Pages deste repositório (Settings → Pages). No Chrome ou no Edge, ela pode ser instalada como app e funciona offline. Veja "Versão web" abaixo.
+- **No Windows:** baixe `IOD-Setup-<versão>.exe` na página **Releases** deste repositório e instale. Arquivos `.iod` passam a abrir no IOD com um duplo clique.
+  - O instalador não tem assinatura digital, então o Windows pode mostrar o aviso "O Windows protegeu o computador". Para continuar, clique em "Mais informações" e depois em "Executar assim mesmo".
 
 ## Rodar
 
 - `npm start`: compila e abre o app desktop.
 - `npm run dev`: modo desenvolvimento, que recarrega ao editar o código.
 - `npm run web`: só no navegador, em http://127.0.0.1:5173.
+- `npm run dist:win`: gera o instalador do Windows na pasta `release`.
 
 ## Etapa 1
 

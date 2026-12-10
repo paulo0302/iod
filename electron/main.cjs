@@ -184,7 +184,38 @@ ipcMain.handle('render-pdf', async (_e, args) => {
 
 workspace.register(ipcMain, { root: path.join(app.getPath('userData'), 'workspace'), approvedPaths });
 
+// .iod files the system opens with IOD (double click, "Open with"): from the
+// command line at start, or from a second launch while IOD is running.
+const launchQueue = [];
+const takeIodArgs = (argv) => argv.slice(1).filter((a) => !a.startsWith('-') && a.toLowerCase().endsWith('.iod')).map((a) => path.resolve(a));
+launchQueue.push(...takeIodArgs(process.argv));
+
+// One IOD at a time: a second launch hands its files to the first.
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+app.on('second-instance', (_e, argv) => {
+  launchQueue.push(...takeIodArgs(argv));
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  win.webContents.send('launch-files');
+});
+
+ipcMain.handle('take-launch-files', async () => {
+  const out = [];
+  for (const p of launchQueue.splice(0)) {
+    try {
+      out.push({ path: p, name: path.basename(p), content: await fs.readFile(p, 'utf8') });
+      approvedPaths.add(p);
+    } catch {
+      out.push({ path: p, name: path.basename(p), content: null });
+    }
+  }
+  return out;
+});
+
 app.whenReady().then(() => {
+  if (!primary) return;
   buildMenu();
   createWindow();
   app.on('activate', () => {

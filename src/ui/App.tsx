@@ -88,21 +88,26 @@ export function App() {
     }
   }, [openDoc]);
 
-  // Installed web app: .iod files the system opens with IOD arrive here.
+  // .iod files the system opens with IOD (desktop app, or the installed web app).
   useEffect(() => {
-    if (window.iod || !window.launchQueue) return;
-    window.launchQueue.setConsumer(async ({ files }) => {
-      for (const h of files) {
-        if (h.kind !== 'file') continue;
-        try {
-          const f = await openHandle(h as FileSystemFileHandle);
-          await openDoc(f.content, { kind: 'file', path: f.path, name: f.name.replace(/\.iod$/i, '') }).touchRecent();
-        } catch (err) {
-          fail(err);
-        }
+    const open = async (f: { path: string; name: string; content: string }) => {
+      try {
+        await openDoc(f.content, { kind: 'file', path: f.path, name: f.name.replace(/\.iod$/i, '') }).touchRecent();
+      } catch (err) {
+        fail(err);
       }
+    };
+    if (window.iod)
+      return window.iod.onLaunchFiles(async (files) => {
+        for (const f of files) {
+          if (f.content == null) say(`Não foi possível ler ${f.path}`);
+          else await open({ ...f, content: f.content });
+        }
+      });
+    window.launchQueue?.setConsumer(async ({ files }) => {
+      for (const h of files) if (h.kind === 'file') await open(await openHandle(h as FileSystemFileHandle)).catch(fail);
     });
-  }, [openDoc, fail]);
+  }, [openDoc, fail, say]);
 
   const loadRecent = useCallback(
     async (r: RecentFile, activate = true): Promise<boolean> => {

@@ -9,6 +9,13 @@ contextBridge.exposeInMainWorld('iod', {
   exportFile: call('export-file'),
   renderPdf: call('render-pdf'),
   setDirty: (value) => ipcRenderer.send('set-dirty', !!value),
+  /** Files the system opened with IOD: those waiting now, then each later batch. */
+  onLaunchFiles: (cb) => {
+    const take = () => ipcRenderer.invoke('take-launch-files').then((files) => files.length && cb(files));
+    ipcRenderer.on('launch-files', take);
+    take();
+    return () => ipcRenderer.off('launch-files', take);
+  },
   onMenu: (cb) => {
     const handler = (_e, cmd) => cb(cmd);
     ipcRenderer.on('menu', handler);

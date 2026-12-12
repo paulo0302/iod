@@ -338,14 +338,16 @@ function drawPrototype(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
   }
 }
 
-/** Measurements: the live one (Dev Mode, or the measure tool) and the kept ones. */
+/** Measurements: the live one (measure tool, Dev Mode, or Alt in Design) and the kept ones. */
 function drawMeasurements(ctx: CanvasRenderingContext2D, ed: Editor, dpr: number) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   measureHits.length = 0;
   if (ed.showAnnotations) for (const m of ed.savedMeasures()) drawMeasureLines(ctx, ed, m.lines, MEASURE, m.id);
-  const from = ed.tool === 'MEASURE' ? ed.measureFrom : ed.devMode ? ed.selection[0] : null;
+  // Outside the measure tool: Dev Mode always, Design while Alt is held (as in Figma), from the one selected layer.
+  const live = ed.tool !== 'MEASURE' && (ed.devMode || (ed.altDown && !ed.dragging));
+  const from = ed.tool === 'MEASURE' ? ed.measureFrom : live && ed.selection.length === 1 ? ed.selection[0] : null;
   const to = ed.hover;
-  if (!from || !to || from === to || !ed.store.get(from) || !ed.store.get(to) || (ed.devMode && ed.tool !== 'MEASURE' && ed.selection.length !== 1)) return;
+  if (!from || !to || from === to || !ed.store.get(from) || !ed.store.get(to)) return;
   const lines = ed.measureBetween(from, to);
   if (!lines.length) return;
   // The hovered layer's box, dashed.

@@ -241,6 +241,15 @@ export function DocumentView(props: {
         e.preventDefault();
         return;
       }
+      if (e.key === 'Alt') {
+        // Alt alone shows distances; kept from the window menu, which Alt would otherwise focus.
+        e.preventDefault();
+        if (!ed.altDown) {
+          ed.altDown = true;
+          ed.emit();
+        }
+        return;
+      }
       if (ed.handleKey(e)) e.preventDefault();
     };
     const up = (e: KeyboardEvent) => {
@@ -248,9 +257,18 @@ export function DocumentView(props: {
         viewRef.current.spaceDown = false;
         viewRef.current.emit();
       }
+      if (e.key === 'Alt') {
+        e.preventDefault();
+        viewRef.current.altDown = false;
+        viewRef.current.emit();
+      }
     };
     const blur = () => {
       viewRef.current.spaceDown = false;
+      if (viewRef.current.altDown) {
+        viewRef.current.altDown = false;
+        viewRef.current.emit();
+      }
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);

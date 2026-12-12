@@ -123,6 +123,24 @@ const SHAPE_TYPE: Record<ShapeTool, NodeType> = {
 const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const deg = (r: number) => (r * 180) / Math.PI;
 
+/** Per-user view preferences kept outside documents. Storage may be missing (tests) or blocked; then the default holds. */
+const GRIDS_PREF = 'iod.showGrids';
+function readViewPref(key: string, fallback: boolean): boolean {
+  try {
+    const v = globalThis.localStorage?.getItem(key);
+    return v === null || v === undefined ? fallback : v === '1';
+  } catch {
+    return fallback;
+  }
+}
+function writeViewPref(key: string, value: boolean) {
+  try {
+    globalThis.localStorage?.setItem(key, value ? '1' : '0');
+  } catch {
+    // Not remembered; the toggle still applies to this session.
+  }
+}
+
 /**
  * Editor state that is not part of the document (selection, camera, tool)
  * plus every editing operation. UI components subscribe to it; it
@@ -182,6 +200,8 @@ export class Editor {
   textSel = { a: 0, b: 0 };
   expanded = new Set<string>();
   spaceDown = false;
+  /** Alt held: distances from the one selected layer to the hovered one are shown. */
+  altDown = false;
   dropTarget: string | null = null;
   /** Pen session: points in the parent's coordinates while drawing a new path. */
   pen: { id: string | null; parentId: string; pts: VPoint[] } | null = null;
@@ -2337,10 +2357,11 @@ export class Editor {
     if (lock) this.select(this.selection.filter((id) => !ids.includes(id)));
   }
 
-  /** Layout grids drawn over frames (Ctrl+Shift+4). */
-  showGrids = true;
+  /** Layout grids drawn over frames (Ctrl+Shift+4). A view preference, remembered across launches like Figma's. */
+  showGrids = readViewPref(GRIDS_PREF, true);
   toggleGrids() {
     this.showGrids = !this.showGrids;
+    writeViewPref(GRIDS_PREF, this.showGrids);
     this.emit();
   }
 
@@ -3099,8 +3120,9 @@ export class Editor {
       const looks = this.picking || this.tool === 'ANNOTATE' || this.tool === 'MEASURE';
       const hit = looks && !this.spaceDown && !this.readOnly ? (this.devMode ? this.devPick(w) : this.pickAt(w)) : null;
       const h = hit && !this.devMode && this.picking ? this.selectTarget(hit) : hit;
-      if (h !== this.hover) {
+      if (h !== this.hover || e.alt !== this.altDown) {
         this.hover = h;
+        this.altDown = e.alt;
         this.emit();
       }
       return;

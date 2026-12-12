@@ -60,6 +60,8 @@ function createWindow() {
     minHeight: 600,
     backgroundColor: '#1c1d21',
     title: 'IOD',
+    // The window and taskbar icon also when IOD runs from source (electron .), not only installed.
+    icon: path.join(__dirname, '..', 'dist', 'icon-512.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

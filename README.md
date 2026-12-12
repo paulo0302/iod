@@ -234,7 +234,7 @@ O comando aumenta a versão no `package.json`, faz o commit e cria a tag (por ex
   - voltar toca ao contrário a animação de entrada;
   - sobreposições abrem por cima da tela, na posição escolhida, com o fundo escurecido se pedido; navegar de dentro de uma sobreposição fecha as sobreposições;
   - rolar até uma camada anima a rolagem da tela; links abrem no navegador.
-- **Barra:** escolher o fluxo, Voltar (←), Reiniciar (R), ajustar à janela ou à largura (telas mais altas que a janela rolam com a roda do mouse, setas, Page Up/Down ou espaço), Tela cheia (F) e Fechar (Esc; com uma sobreposição aberta, o Esc a fecha primeiro).
+- **Barra:** escolher o fluxo, Voltar (←), Reiniciar (R), ajustar à largura (o padrão, como no Figma: a tela ocupa a largura e uma tela alta rola com a roda do mouse, setas, Page Up/Down ou espaço) ou à janela (a tela inteira encolhe para caber), Tela cheia (F) e Fechar (Esc; com uma sobreposição aberta, o Esc a fecha primeiro).
 - Clicar onde não há interação destaca em azul as áreas clicáveis.
 - As teclas ficam com a apresentação enquanto ela está aberta; o editor não recebe nenhuma.
 

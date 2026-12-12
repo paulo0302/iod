@@ -159,7 +159,8 @@ export class Player {
   /** Scroll offsets of frames that scroll inside a screen. */
   scrolls = new Map<string, Offset>();
   anim: Anim | null = null;
-  fit: FitMode = 'FIT';
+  /** Like Figma: a screen fills the width and a tall one scrolls. */
+  fit: FitMode = 'WIDTH';
   /** When the hotspot hints were last asked for (a click on nothing). */
   hintAt = -Infinity;
   /** Last problem with an action (a bad expression), shown in the bar. */

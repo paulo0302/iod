@@ -143,8 +143,8 @@ export function PlayerView({ ed }: { ed: Editor }) {
   const flow = flows.find((f) => f.id === show.flow);
   const screen = player.node(player.screen);
   const fits: [FitMode, string][] = [
-    ['FIT', 'Ajustar à janela'],
     ['WIDTH', 'Ajustar à largura'],
+    ['FIT', 'Ajustar à janela'],
   ];
 
   return (

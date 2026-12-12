@@ -5,7 +5,17 @@ import { loadImage } from './render/images';
 import { drawChildren, drawNode } from './render/renderer';
 
 export const FILE_VERSION = 1;
-export type ExportFormat = 'png' | 'jpg' | 'svg' | 'pdf';
+export type ExportFormat = 'png' | 'jpg' | 'webp' | 'svg' | 'pdf';
+/** Formats drawn to a canvas. JPG has no transparency, so it gets a white background. */
+export type RasterFormat = 'png' | 'jpg' | 'webp';
+const RASTER_MIME: Record<RasterFormat, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+
+function canvasBlob(canvas: HTMLCanvasElement, type: RasterFormat): Promise<Blob> {
+  return new Promise((res, rej) =>
+    // A browser that cannot encode the type falls back to PNG: refuse that rather than save PNG bytes under another name.
+    canvas.toBlob((bl) => (bl && bl.type === RASTER_MIME[type] ? res(bl) : rej(new Error(bl ? `Este navegador não gera ${type.toUpperCase()}.` : 'Falha ao gerar imagem.'))), RASTER_MIME[type], 0.92),
+  );
+}
 
 export function serialize(doc: IodDocument): string {
   // Keep only images some paint still uses (undo can orphan them).
@@ -72,7 +82,7 @@ export function sliceExport(store: DocStore, ids: string[]): { page: string; bou
 }
 
 /** Render nodes (in world space) to an image blob; a single slice renders the page area it covers. */
-export async function renderToBlob(store: DocStore, ids: string[], scale: number, type: 'png' | 'jpg', pad = 1): Promise<Blob> {
+export async function renderToBlob(store: DocStore, ids: string[], scale: number, type: RasterFormat, pad = 1): Promise<Blob> {
   const slice = sliceExport(store, ids);
   if (slice) {
     const { x, y, w, h } = slice.bounds;
@@ -89,7 +99,7 @@ export async function renderToBlob(store: DocStore, ids: string[], scale: number
     }
     ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
     drawChildren(ctx, store, kids);
-    return new Promise((res, rej) => canvas.toBlob((bl) => (bl ? res(bl) : rej(new Error('Falha ao gerar imagem.'))), type === 'jpg' ? 'image/jpeg' : 'image/png', 0.92));
+    return canvasBlob(canvas, type);
   }
   const b = visualBounds(store, ids);
   if (!b || b.w <= 0 || b.h <= 0) throw new Error('Nada para exportar.');
@@ -109,7 +119,7 @@ export async function renderToBlob(store: DocStore, ids: string[], scale: number
     // A mask exported on its own shows its shape.
     drawNode(ctx, store, id, { asMask: true });
   }
-  return new Promise((res, rej) => canvas.toBlob((bl) => (bl ? res(bl) : rej(new Error('Falha ao gerar imagem.'))), type === 'jpg' ? 'image/jpeg' : 'image/png', 0.92));
+  return canvasBlob(canvas, type);
 }
 
 /** Small JPEG of the first page for the home screen (null when it can't be drawn). */

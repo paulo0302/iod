@@ -52,7 +52,7 @@ O comando aumenta a versão no `package.json`, faz o commit e cria a tag (por ex
   - ficam guardadas dentro do arquivo `.iod`.
 - **Guias inteligentes:** encaixe nas bordas e centros dos vizinhos ao mover, desenhar e redimensionar.
 - **Réguas:** Shift+R.
-- **Exportar:** PNG, JPG ou SVG.
+- **Exportar:** PNG, JPG, WebP ou SVG.
 
 ### Parte C
 
@@ -79,7 +79,7 @@ O comando aumenta a versão no `package.json`, faz o commit e cria a tag (por ex
   - sombra interna;
   - desfoque da camada;
   - desfoque do fundo (efeito vidro; precisa de um preenchimento semitransparente).
-- Exportar em PNG/JPG inclui a área das sombras. O SVG leva gradientes, sombras e desfoque da camada, mas não o desfoque do fundo, que o SVG não tem.
+- Exportar em PNG/JPG/WebP inclui a área das sombras. O WebP mantém a transparência, como o PNG, e gera arquivos menores. O SVG leva gradientes, sombras e desfoque da camada, mas não o desfoque do fundo, que o SVG não tem.
 
 ### Parte B — auto layout e restrições
 
@@ -297,7 +297,7 @@ O comando aumenta a versão no `package.json`, faz o commit e cria a tag (por ex
 A barra inferior agrupa as ferramentas. O botão mostra a última ferramenta usada do grupo, e a seta ao lado lista todas com seus atalhos.
 
 - **Mover** (V), **Mão** (H) e **Escala** (K). A Escala redimensiona proporcionalmente a camada e tudo o que está dentro dela: contornos, raios, textos, efeitos, espaçamentos e grades crescem juntos. O lado oposto à alça fica parado.
-- **Frame** (F), **Seção** (Shift+S) e **Fatia** (S). A fatia marca uma área de exportação: não aparece no desenho, só tem um contorno tracejado, e o clique dentro dela seleciona o que está embaixo. Exportada (PNG, JPG ou SVG), ela gera a imagem de tudo o que está na página naquela área.
+- **Frame** (F), **Seção** (Shift+S) e **Fatia** (S). A fatia marca uma área de exportação: não aparece no desenho, só tem um contorno tracejado, e o clique dentro dela seleciona o que está embaixo. Exportada (PNG, JPG, WebP ou SVG), ela gera a imagem de tudo o que está na página naquela área.
 - **Formas**, mais **Imagem…**.
 - **Caneta** (P) e **Lápis** (Shift+P). O lápis desenha à mão livre e vira um vetor aberto suavizado, com 2 px de espessura e pontas redondas.
 - **Texto** (T).
@@ -466,7 +466,7 @@ O IOD também roda no navegador, com os mesmos recursos do app de desktop.
 - **Instalar como app:** no Chrome ou no Edge, use o ícone de instalar na barra de endereço. O IOD abre em janela própria e funciona sem internet, porque o service worker guarda todos os arquivos do app.
   - Depois de instalado, o sistema pode abrir arquivos `.iod` diretamente no IOD web.
 - **Arquivos no computador** (Chrome e Edge):
-  - Ctrl+O abre um `.iod` do disco, e Ctrl+S grava de volta no mesmo arquivo. "Salvar como" e as exportações (PNG, JPG, SVG, PDF) pedem um local para salvar.
+  - Ctrl+O abre um `.iod` do disco, e Ctrl+S grava de volta no mesmo arquivo. "Salvar como" e as exportações (PNG, JPG, WebP, SVG, PDF) pedem um local para salvar.
   - Os arquivos aparecem em "Arquivos salvos" na tela inicial. Quando você reabre o navegador, ele pede permissão de novo para acessar o arquivo.
 - **Em outros navegadores** (Firefox, Safari):
   - O IOD trabalha com rascunhos guardados no navegador. Abrir um `.iod` cria um rascunho, "Salvar como" baixa uma cópia e as exportações vão para Downloads.

@@ -136,7 +136,7 @@ ipcMain.handle('save-file', async (_e, { path: wanted, content, suggestedName })
 });
 
 ipcMain.handle('export-file', async (_e, { data, suggestedName, ext }) => {
-  const safeExt = ['png', 'jpg', 'svg', 'pdf'].includes(ext) ? ext : 'png';
+  const safeExt = ['png', 'jpg', 'webp', 'svg', 'pdf'].includes(ext) ? ext : 'png';
   const r = await dialog.showSaveDialog(win, {
     title: 'Exportar',
     defaultPath: (suggestedName || 'export') + '.' + safeExt,

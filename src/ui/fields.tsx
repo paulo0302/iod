@@ -142,6 +142,7 @@ export function ExportRow(p: { scale: number; setScale: (v: number) => void; fmt
         <select aria-label="Formato" value={p.fmt} onChange={(e) => p.setFmt(e.target.value as ExportFormat)}>
           <option value="png">PNG</option>
           <option value="jpg">JPG</option>
+          <option value="webp">WEBP</option>
           <option value="svg">SVG</option>
           <option value="pdf">PDF</option>
         </select>

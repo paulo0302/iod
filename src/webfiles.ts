@@ -4,6 +4,8 @@
 // recents list (the browser asks to allow access again after a restart).
 // Elsewhere the browser keeps drafts only and downloads copies.
 
+import type { ExportFormat } from './fileio';
+
 export const webFiles = typeof window !== 'undefined' && 'showOpenFilePicker' in window && 'showSaveFilePicker' in window;
 
 /** What the app needs from where files live: the desktop bridge or this. */
@@ -13,9 +15,10 @@ const PREFIX = 'web:';
 export const isWebPath = (p: string | null | undefined): p is string => !!p && p.startsWith(PREFIX);
 
 const IOD_TYPE: FilePickerType = { description: 'Arquivo IOD', accept: { 'application/json': ['.iod'] } };
-const EXPORT_TYPES: Record<'png' | 'jpg' | 'svg' | 'pdf', FilePickerType> = {
+const EXPORT_TYPES: Record<ExportFormat, FilePickerType> = {
   png: { description: 'Imagem PNG', accept: { 'image/png': ['.png'] } },
   jpg: { description: 'Imagem JPG', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } },
+  webp: { description: 'Imagem WebP', accept: { 'image/webp': ['.webp'] } },
   svg: { description: 'Imagem SVG', accept: { 'image/svg+xml': ['.svg'] } },
   pdf: { description: 'Documento PDF', accept: { 'application/pdf': ['.pdf'] } },
 };

@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { ReactElement, useState, useSyncExternalStore } from 'react';
 import { IodNode, isGroupLike } from '../doc/types';
 import { isInstance, isSealed } from '../editor/components';
+import { resolveVar } from '../editor/variables';
+import { PluginDef } from '../plugins/host';
+import { pluginStore } from '../plugins/store';
 import { Assets, useLibraryUpdates } from './Assets';
+import { Section } from './fields';
 import { useEditor } from './hooks';
 import { Icon, TypeIcon } from './icons';
+import { OpenVariables, VAR_TYPE_NAME, VarChip } from './VariablesUI';
 
 function InlineName({ value, onDone }: { value: string; onDone: (v: string | null) => void }) {
   return (
@@ -218,28 +223,117 @@ function Layers() {
   );
 }
 
-export function LeftPanel() {
-  const [tab, setTab] = useState<'layers' | 'assets'>('layers');
+/** Plugins and the action search, in one place. */
+function ToolsPanel({ onRunPlugin, onManagePlugins }: { onRunPlugin: (p: PluginDef) => void; onManagePlugins: () => void }) {
+  const ed = useEditor();
+  useSyncExternalStore(pluginStore.subscribe, pluginStore.mine);
+  const all = pluginStore.all();
+  const last = pluginStore.last();
+  const blocked = ed.devMode || ed.readOnly;
+  return (
+    <div className="lp-scroll">
+      <Section title="Plugins">
+        {blocked && <span className="muted">{ed.devMode ? 'Saia do Dev Mode para executar plugins.' : 'Esta versão é só para ver.'}</span>}
+        <ul className="tool-list">
+          {all.map((p) => (
+            <li key={p.id}>
+              <button className="tool-item" disabled={blocked} title={`Executar ${p.name}`} onClick={() => onRunPlugin(p)}>
+                <Icon.code />
+                <span className="grow">{p.name}</span>
+                {p.id === last?.id && <span className="muted">último</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button className="wide full" onClick={onManagePlugins}>
+          Gerenciar plugins…
+        </button>
+      </Section>
+      <Section title="Ações">
+        <span className="muted">Busque qualquer ferramenta, comando ou plugin pelo nome.</span>
+        <button className="wide full" onClick={() => ed.setActionsOpen(true)}>
+          Buscar ações (Ctrl+K)
+        </button>
+      </Section>
+    </div>
+  );
+}
+
+/** The file's variables by collection, with their current values. */
+function VariablesPanel() {
+  const ed = useEditor();
+  const cols = ed.variables();
+  return (
+    <div className="lp-scroll">
+      {cols.map((c) => (
+        <Section key={c.id} title={c.lib ? `${c.name} · biblioteca` : c.name}>
+          {c.variables.length ? (
+            <ul className="tool-list">
+              {c.variables.map((v) => (
+                <li key={v.id} className="var-row" title={`${v.name} · ${VAR_TYPE_NAME[v.type]}`}>
+                  <VarChip type={v.type} value={resolveVar(ed.store, v.id, ed.pageId)} />
+                  <span className="grow">{v.name}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="muted">Nenhuma variável nesta coleção.</span>
+          )}
+        </Section>
+      ))}
+      <Section title={cols.length ? 'Editar' : 'Variáveis'}>
+        {!cols.length && <span className="muted">Nenhuma variável ainda. Variáveis guardam cores, números e textos para reusar no arquivo.</span>}
+        <OpenVariables label={cols.length ? 'Abrir variáveis' : 'Criar variáveis'} />
+      </Section>
+    </div>
+  );
+}
+
+type LeftTab = 'file' | 'assets' | 'tools' | 'variables';
+const RAIL: { id: LeftTab; label: string; icon: () => ReactElement }[] = [
+  { id: 'file', label: 'Arquivo', icon: Icon.file },
+  { id: 'assets', label: 'Ativos', icon: Icon.assets },
+  { id: 'tools', label: 'Ferramentas', icon: Icon.tools },
+  { id: 'variables', label: 'Variáveis', icon: Icon.variable },
+];
+
+/** Left side: a rail of sections (as in Figma) and the open section's panel. */
+export function LeftPanel({ onHome, onRunPlugin, onManagePlugins }: { onHome: () => void; onRunPlugin: (p: PluginDef) => void; onManagePlugins: () => void }) {
+  const [tab, setTab] = useState<LeftTab>('file');
   const updates = useLibraryUpdates();
   return (
-    <aside className="left-panel" aria-label="Páginas e camadas">
-      <div className="lp-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'layers'} className={tab === 'layers' ? 'on' : ''} onClick={() => setTab('layers')}>
-          Arquivo
+    <aside className="left-panel" aria-label="Painel esquerdo">
+      <nav className="lp-rail" role="tablist" aria-label="Seções">
+        <button className="lp-rail-btn" title="Início" aria-label="Início" onClick={onHome}>
+          <span className="lp-rail-icon">
+            <Icon.home />
+          </span>
         </button>
-        <button role="tab" aria-selected={tab === 'assets'} className={tab === 'assets' ? 'on' : ''} onClick={() => setTab('assets')}>
-          Ativos
-          {updates > 0 && <span className="lp-badge" title="Há atualizações de bibliotecas" aria-label="Há atualizações de bibliotecas" />}
-        </button>
+        <span className="lp-rail-sep" />
+        {RAIL.map((r) => (
+          <button key={r.id} role="tab" aria-selected={tab === r.id} className={'lp-rail-btn' + (tab === r.id ? ' on' : '')} onClick={() => setTab(r.id)}>
+            <span className="lp-rail-icon">
+              <r.icon />
+              {r.id === 'assets' && updates > 0 && <span className="lp-badge" title="Há atualizações de bibliotecas" aria-label="Há atualizações de bibliotecas" />}
+            </span>
+            <span className="lp-rail-label">{r.label}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="lp-body" role="tabpanel" aria-label={RAIL.find((r) => r.id === tab)!.label}>
+        {tab === 'file' ? (
+          <>
+            <Pages />
+            <Layers />
+          </>
+        ) : tab === 'assets' ? (
+          <Assets />
+        ) : tab === 'tools' ? (
+          <ToolsPanel onRunPlugin={onRunPlugin} onManagePlugins={onManagePlugins} />
+        ) : (
+          <VariablesPanel />
+        )}
       </div>
-      {tab === 'layers' ? (
-        <>
-          <Pages />
-          <Layers />
-        </>
-      ) : (
-        <Assets />
-      )}
     </aside>
   );
 }

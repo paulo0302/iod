@@ -293,7 +293,7 @@ export function DocumentView(props: {
           onCmd={(c) => void run(c)}
         />
         <EditorContext.Provider value={view}>
-          <LeftPanel />
+          <LeftPanel onHome={() => onShellCmd('home')} onRunPlugin={(p) => pluginsRef.current.run(p)} onManagePlugins={() => pluginsRef.current.openManager()} />
           <main className="stage">
             <CanvasView key={preview?.meta.id ?? 'live'} onDropFiles={(files, at) => !preview && void insertFiles(files, at)} />
             <AnnotationLayer />

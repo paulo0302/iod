@@ -1,0 +1,10 @@
+{
+  "name": "Exportar para IOD",
+  "id": "iod-export",
+  "api": "1.0.0",
+  "main": "build/code.js",
+  "ui": "build/ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}

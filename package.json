@@ -13,9 +13,11 @@
     "typecheck": "tsc --noEmit",
     "build:web": "tsc --noEmit && vite build",
     "preview:web": "vite preview",
-    "dist:win": "npm run build && electron-builder --win nsis --publish never"
+    "dist:win": "npm run build && electron-builder --win nsis --publish never",
+    "build:figma": "tsc -p figma-plugin/tsconfig.json && node figma-plugin/build.mjs"
   },
   "devDependencies": {
+    "@figma/plugin-typings": "^1.143.0",
     "@fontsource/inter": "^5.3.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

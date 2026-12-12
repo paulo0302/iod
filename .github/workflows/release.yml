@@ -25,6 +25,12 @@ jobs:
           if [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "A tag $GITHUB_REF_NAME não confere com a versão $v do package.json."; exit 1; fi
       - run: npm ci
       - run: npm run dist:win
+      - name: Plugin do Figma (zip com o manifest e o build)
+        shell: pwsh
+        run: |
+          npm run build:figma
+          $v = node -p "require('./package.json').version"
+          Compress-Archive -Path figma-plugin/manifest.json, figma-plugin/build -DestinationPath "release/IOD-Figma-Plugin-$v.zip"
       - name: Publicar o release
         shell: bash
         env:
@@ -35,6 +41,8 @@ jobs:
           **Windows:** baixe \`IOD-Setup-$v.exe\` abaixo e instale. Arquivos \`.iod\` abrem no IOD com duplo clique.
           O instalador não tem assinatura digital: se o Windows mostrar "O Windows protegeu o computador", clique em "Mais informações" e depois em "Executar assim mesmo".
 
+          **Do Figma para o IOD:** baixe \`IOD-Figma-Plugin-$v.zip\`, descompacte e, no Figma para desktop, use Plugins → Desenvolvimento → Importar plugin do manifesto… escolhendo o \`manifest.json\`. Rode "Exportar para IOD" no seu arquivo e abra o .iod gerado no IOD.
+
           **Navegador:** https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/ — no Chrome ou no Edge dá para instalar como app e usar offline.
           EOF
-          gh release create "$GITHUB_REF_NAME" "release/IOD-Setup-$v.exe" --title "IOD $v" --notes-file notes.md --generate-notes
+          gh release create "$GITHUB_REF_NAME" "release/IOD-Setup-$v.exe" "release/IOD-Figma-Plugin-$v.zip" --title "IOD $v" --notes-file notes.md --generate-notes

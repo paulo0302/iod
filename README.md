@@ -7,6 +7,7 @@ Editor de design pessoal para desktop e navegador (Electron + React + Canvas). F
 - **No navegador:** abra a versão web pelo link do GitHub Pages deste repositório (Settings → Pages). No Chrome ou no Edge, ela pode ser instalada como app e funciona offline. Veja "Versão web" abaixo.
 - **No Windows:** baixe `IOD-Setup-<versão>.exe` na página **Releases** deste repositório e instale. Arquivos `.iod` passam a abrir no IOD com um duplo clique.
   - O instalador não tem assinatura digital, então o Windows pode mostrar o aviso "O Windows protegeu o computador". Para continuar, clique em "Mais informações" e depois em "Executar assim mesmo".
+- **Vindo do Figma:** o plugin "Exportar para IOD" transforma um arquivo do Figma num `.iod`. Veja o passo a passo em "Do Figma para o IOD" abaixo.
 
 ## Rodar
 
@@ -14,6 +15,7 @@ Editor de design pessoal para desktop e navegador (Electron + React + Canvas). F
 - `npm run dev`: modo desenvolvimento, que recarrega ao editar o código.
 - `npm run web`: só no navegador, em http://127.0.0.1:5173.
 - `npm run dist:win`: gera o instalador do Windows na pasta `release`.
+- `npm run build:figma`: compila o plugin do Figma em `figma-plugin/build`.
 
 ## Lançar uma versão
 
@@ -469,3 +471,78 @@ O IOD também roda no navegador, com os mesmos recursos do app de desktop.
 - **Em outros navegadores** (Firefox, Safari):
   - O IOD trabalha com rascunhos guardados no navegador. Abrir um `.iod` cria um rascunho, "Salvar como" baixa uma cópia e as exportações vão para Downloads.
 - **Diferenças em relação ao desktop:** o PDF sai com cada página como imagem, e não vetorial. Os rascunhos, versões e bibliotecas ficam guardados no próprio navegador, separados dos do app de desktop.
+
+## Do Figma para o IOD
+
+Dá para levar um projeto feito no Figma para o IOD com o plugin **"Exportar para IOD"**, que fica na pasta `figma-plugin`. Ele roda dentro do Figma e gera um arquivo `.iod`. O plugin usa a API oficial de plugins do Figma, então funciona no plano grátis, sem token e sem internet. Ele só lê o arquivo e não altera nada no seu design.
+
+### 1. Pegar o plugin
+
+Escolha um dos dois jeitos:
+
+- **Pronto para usar:** na página **Releases** deste repositório, baixe `IOD-Figma-Plugin-<versão>.zip` e descompacte numa pasta. Os releases trazem esse zip a partir da versão 0.2.0.
+- **A partir do código:** clone o repositório e rode `npm ci` e depois `npm run build:figma`. O plugin fica pronto na pasta `figma-plugin`.
+
+Nos dois casos, você vai usar o arquivo `manifest.json` dessa pasta.
+
+### 2. Instalar no Figma (só uma vez)
+
+1. Abra o **Figma para desktop**, o programa instalado. No navegador não funciona, porque o Figma web não aceita plugins em desenvolvimento.
+2. Abra qualquer arquivo de design.
+3. Clique no **logo do Figma**, no canto superior esquerdo, para abrir o menu principal.
+4. Vá em **Plugins → Development → Import plugin from manifest…**. Com o Figma em português: **Plugins → Desenvolvimento → Importar plugin do manifesto…**.
+5. Escolha o `manifest.json` do passo 1 e clique em **Abrir**.
+6. O Figma mostra o aviso **"Exportar para IOD has been imported"**. O plugin fica instalado na sua conta e aparece em **Plugins → Development** em qualquer arquivo.
+
+### 3. Exportar o projeto
+
+1. No Figma, abra o arquivo que você quer levar para o IOD.
+2. Abra o menu principal e vá em **Plugins → Development → Exportar para IOD**. Depois da primeira vez, **Ctrl+Alt+P** roda o último plugin usado.
+3. No painel, escolha o que exportar:
+   - **Arquivo inteiro**: todas as páginas;
+   - **Só a página atual**;
+   - **Só a seleção**: selecione as camadas antes de abrir o plugin.
+4. Clique em **Exportar .iod**. O painel mostra o progresso, como "Convertendo camadas…" e "Copiando imagens…".
+5. Quando o Figma perguntar onde salvar, escolha uma pasta (por exemplo, Downloads) e clique em **Salvar**.
+6. No fim, o painel mostra um resumo: quantas páginas, camadas, componentes, estilos, variáveis e imagens vieram, e o que ficou aproximado ou de fora.
+
+### 4. Abrir no IOD
+
+1. Abra o IOD.
+2. Aperte **Ctrl+O**, ou clique em **Abrir arquivo** na tela inicial, e escolha o arquivo `.iod`. Com o IOD instalado, um duplo clique no arquivo também abre.
+3. Se aparecerem colunas coloridas por cima dos frames, são as grades de layout do Figma. **Ctrl+Shift+4** esconde ou mostra as grades, como no Figma.
+4. Para guardar as alterações, use **Ctrl+S**. A partir daí, o arquivo é um projeto normal do IOD.
+
+Se você mudar algo no Figma, exporte de novo. Cada exportação gera um arquivo novo e independente.
+
+### O que vem do Figma
+
+- Páginas, frames, grupos, seções e fatias.
+- Formas, vetores e operações booleanas.
+- Textos, com estilos diferentes em trechos do mesmo texto.
+- Imagens, gradientes, sombras, desfoques, máscaras e modos de mesclagem.
+- Auto layout (linha, coluna, quebra e grade), restrições e grades de layout.
+- Componentes, variantes, propriedades de texto e booleanas, e instâncias com os seus ajustes.
+- Estilos de cor, texto e efeito.
+- Variáveis com modos, ligadas a cor, tamanho, espaçamento, texto e visibilidade.
+- Protótipo: conexões, overlays, transições, fluxos e ações de variável.
+
+Os componentes que as instâncias usam vêm junto mesmo quando estão em outra página ou numa biblioteca. Nesse caso, eles ficam numa página nova chamada "Componentes usados".
+
+### O que muda ou fica de fora
+
+- **Viram vetores**, com o mesmo contorno:
+  - arcos de elipse;
+  - estrelas e polígonos com cantos arredondados;
+  - retângulos com cantos diferentes.
+- **Frames com cantos diferentes** usam o maior raio.
+- **Gradientes angulares e losango** viram radiais.
+- **Camadas espelhadas** perdem o espelhamento, exceto os vetores.
+- **Textos** usam uma única altura de linha.
+- **Ficam de fora:**
+  - comentários, que a API de plugins não lê;
+  - propriedades de troca de instância (fica a instância atual);
+  - ações condicionais;
+  - efeitos de ruído, textura e vidro;
+  - vídeos.
+- **Fontes:** o IOD usa as fontes instaladas no computador. Instale as fontes do projeto (por exemplo, Poppins) para o texto ficar igual. Sem elas, o IOD usa uma fonte parecida.

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        font: 12px/1.45 Inter, 'Segoe UI', system-ui, sans-serif;
+        color: var(--figma-color-text, #222);
+        background: var(--figma-color-bg, #fff);
+      }
+      h1 {
+        font-size: 14px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 12px;
+        color: var(--figma-color-text-secondary, #666);
+      }
+      label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 6px 0;
+      }
+      label.off {
+        opacity: 0.45;
+      }
+      button {
+        width: 100%;
+        margin-top: 12px;
+        padding: 8px;
+        border: 0;
+        border-radius: 6px;
+        font: inherit;
+        font-weight: 600;
+        color: #fff;
+        background: var(--figma-color-bg-brand, #0d99ff);
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button.second {
+        color: var(--figma-color-text, #222);
+        background: var(--figma-color-bg-secondary, #eee);
+      }
+      #status {
+        margin-top: 12px;
+        white-space: pre-line;
+      }
+      #status.error {
+        color: var(--figma-color-text-danger, #c00);
+      }
+      ul {
+        margin: 4px 0 0;
+        padding-left: 18px;
+        color: var(--figma-color-text-secondary, #666);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Exportar para IOD</h1>
+    <p>Gera um arquivo .iod com as camadas, componentes, estilos, variáveis, imagens e protótipo. Abra-o no IOD com Ctrl+O.</p>
+    <label><input type="radio" name="scope" value="file" checked /> Arquivo inteiro (todas as páginas)</label>
+    <label><input type="radio" name="scope" value="page" /> <span>Só a página atual<span id="page"></span></span></label>
+    <label id="selLabel" class="off"><input type="radio" name="scope" value="selection" disabled /> <span id="sel">Só a seleção</span></label>
+    <button id="go">Exportar .iod</button>
+    <button id="again" class="second" hidden>Baixar de novo</button>
+    <div id="status"></div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const post = (msg) => parent.postMessage({ pluginMessage: msg }, '*');
+      let last = null;
+      const download = () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([last.json], { type: 'application/json' }));
+        a.download = last.name + '.iod';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      };
+      const status = (text, error) => {
+        $('status').className = error ? 'error' : '';
+        $('status').textContent = text;
+      };
+      const mb = (n) => (n / 1024 / 1024).toFixed(n < 1024 * 1024 ? 2 : 1) + ' MB';
+      $('go').onclick = () => {
+        $('go').disabled = true;
+        $('again').hidden = true;
+        status('Começando…');
+        post({ type: 'export', scope: document.querySelector('input[name=scope]:checked').value });
+      };
+      $('again').onclick = download;
+      onmessage = (e) => {
+        const m = e.data.pluginMessage;
+        if (!m) return;
+        if (m.type === 'selection') {
+          const input = document.querySelector('input[value=selection]');
+          input.disabled = !m.count;
+          $('selLabel').className = m.count ? '' : 'off';
+          $('sel').textContent = m.count ? `Só a seleção (${m.count} ${m.count === 1 ? 'camada' : 'camadas'})` : 'Só a seleção (nada selecionado)';
+          $('page').textContent = ` (${m.page})`;
+          if (!m.count && input.checked) document.querySelector('input[value=file]').checked = true;
+        } else if (m.type === 'progress') status(m.text);
+        else if (m.type === 'error') {
+          $('go').disabled = false;
+          status('Não foi possível exportar: ' + m.message, true);
+        } else if (m.type === 'done') {
+          $('go').disabled = false;
+          $('again').hidden = false;
+          last = m;
+          download();
+          const r = m.report;
+          const notes = [...Object.entries(r.approximated).map(([k, n]) => `${k}: ${n}`), ...Object.entries(r.skipped).map(([k, n]) => `Não veio — ${k}: ${n}`)];
+          status(`Pronto: ${m.name}.iod (${mb(new Blob([m.json]).size)})\n${r.pages} página(s), ${r.layers} camadas, ${r.components} componentes, ${r.styles} estilos, ${r.variables} variáveis, ${r.images} imagens.`);
+          if (notes.length) {
+            const ul = document.createElement('ul');
+            for (const t of notes) ul.appendChild(Object.assign(document.createElement('li'), { textContent: t }));
+            $('status').appendChild(ul);
+          }
+        }
+      };
+    </script>
+  </body>
+</html>

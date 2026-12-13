@@ -1,7 +1,7 @@
 {
   "name": "iod",
   "productName": "IOD",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "IOD — editor de design para desktop e navegador",
   "main": "electron/main.cjs",
